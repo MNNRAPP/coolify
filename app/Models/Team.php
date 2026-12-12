@@ -256,6 +256,19 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         return $this->hasMany(Server::class);
     }
 
+    public function findDestination(int|string|null $destinationId): StandaloneDocker|SwarmDocker|null
+    {
+        $destinationId = filter_var($destinationId, FILTER_VALIDATE_INT);
+        if ($destinationId === false) {
+            return null;
+        }
+
+        $serverIds = $this->servers()->select('id');
+
+        return StandaloneDocker::whereIn('server_id', $serverIds)->whereKey($destinationId)->first()
+            ?? SwarmDocker::whereIn('server_id', $serverIds)->whereKey($destinationId)->first();
+    }
+
     public function privateKeys()
     {
         return $this->hasMany(PrivateKey::class);
