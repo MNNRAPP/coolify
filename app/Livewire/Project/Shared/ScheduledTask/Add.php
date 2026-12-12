@@ -108,18 +108,20 @@ class Add extends Component
             $task->frequency = $this->frequency;
             $task->container = $this->container;
             $task->timeout = $this->timeout;
-            $task->team_id = currentTeam()->id;
+            $task->team_id = $this->resource->team()->id;
 
-            switch ($this->type) {
-                case 'application':
-                    $task->application_id = $this->id;
+            switch (true) {
+                case $this->resource instanceof \App\Models\Application:
+                    $task->application_id = $this->resource->id;
                     break;
-                case 'standalone-postgresql':
-                    $task->standalone_postgresql_id = $this->id;
+                case $this->resource instanceof \App\Models\StandalonePostgresql:
+                    $task->standalone_postgresql_id = $this->resource->id;
                     break;
-                case 'service':
-                    $task->service_id = $this->id;
+                case $this->resource instanceof \App\Models\Service:
+                    $task->service_id = $this->resource->id;
                     break;
+                default:
+                    throw new \Exception('Invalid resource type');
             }
             $task->save();
             $this->dispatch('refreshTasks');

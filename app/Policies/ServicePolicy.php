@@ -28,8 +28,13 @@ class ServicePolicy
      */
     public function create(User $user): bool
     {
-        // return $user->isAdmin();
-        return true;
+        // API requests act on the token's team, which can differ from the session team.
+        $teamId = data_get($user->currentAccessToken(), 'team_id') ?? currentTeam()?->id;
+        if (is_null($teamId)) {
+            return false;
+        }
+
+        return $user->isAdminOfTeam((int) $teamId);
     }
 
     /**
@@ -37,13 +42,7 @@ class ServicePolicy
      */
     public function update(User $user, Service $service): bool
     {
-        $team = $service->team();
-        if (! $team) {
-            return false;
-        }
-
-        // return $user->isAdmin() && $user->teams->contains('id', $team->id);
-        return true;
+        return $this->isAdminOfServiceTeam($user, $service);
     }
 
     /**
@@ -51,12 +50,7 @@ class ServicePolicy
      */
     public function delete(User $user, Service $service): bool
     {
-        // if ($user->isAdmin()) {
-        //    return true;
-        // }
-
-        // return false;
-        return true;
+        return $this->isAdminOfServiceTeam($user, $service);
     }
 
     /**
@@ -64,8 +58,7 @@ class ServicePolicy
      */
     public function restore(User $user, Service $service): bool
     {
-        // return true;
-        return true;
+        return $this->isAdminOfServiceTeam($user, $service);
     }
 
     /**
@@ -73,23 +66,12 @@ class ServicePolicy
      */
     public function forceDelete(User $user, Service $service): bool
     {
-        // if ($user->isAdmin()) {
-        //    return true;
-        // }
-
-        // return false;
-        return true;
+        return $this->isAdminOfServiceTeam($user, $service);
     }
 
     public function stop(User $user, Service $service): bool
     {
-        $team = $service->team();
-        if (! $team) {
-            return false;
-        }
-
-        // return $user->teams->contains('id', $team->id);
-        return true;
+        return $this->isMemberOfServiceTeam($user, $service);
     }
 
     /**
@@ -97,13 +79,7 @@ class ServicePolicy
      */
     public function manageEnvironment(User $user, Service $service): bool
     {
-        $team = $service->team();
-        if (! $team) {
-            return false;
-        }
-
-        // return $user->isAdmin() && $user->teams->contains('id', $team->id);
-        return true;
+        return $this->isAdminOfServiceTeam($user, $service);
     }
 
     /**
@@ -111,18 +87,31 @@ class ServicePolicy
      */
     public function deploy(User $user, Service $service): bool
     {
+        return $this->isMemberOfServiceTeam($user, $service);
+    }
+
+    public function accessTerminal(User $user, Service $service): bool
+    {
+        return $this->isMemberOfServiceTeam($user, $service);
+    }
+
+    private function isAdminOfServiceTeam(User $user, Service $service): bool
+    {
         $team = $service->team();
         if (! $team) {
             return false;
         }
 
-        // return $user->teams->contains('id', $team->id);
-        return true;
+        return $user->isAdminOfTeam($team->id);
     }
 
-    public function accessTerminal(User $user, Service $service): bool
+    private function isMemberOfServiceTeam(User $user, Service $service): bool
     {
-        // return $user->isAdmin() || $user->teams->contains('id', $service->team()->id);
-        return true;
+        $team = $service->team();
+        if (! $team) {
+            return false;
+        }
+
+        return $user->teams->contains('id', $team->id);
     }
 }
