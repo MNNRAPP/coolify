@@ -47,8 +47,7 @@ class EnvironmentPolicy
      */
     public function delete(User $user, Environment $environment): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $environment->project->team_id);
-        return true;
+        return $user->isAdminOfTeam($environment->project->team_id);
     }
 
     /**
