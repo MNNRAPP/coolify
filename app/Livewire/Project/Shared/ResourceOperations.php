@@ -9,8 +9,6 @@ use App\Actions\Service\StopService;
 use App\Jobs\VolumeCloneJob;
 use App\Models\Environment;
 use App\Models\Project;
-use App\Models\StandaloneDocker;
-use App\Models\SwarmDocker;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 use Visus\Cuid2\Cuid2;
@@ -49,10 +47,7 @@ class ResourceOperations extends Component
     {
         $this->authorize('update', $this->resource);
 
-        $new_destination = StandaloneDocker::find($destination_id);
-        if (! $new_destination) {
-            $new_destination = SwarmDocker::find($destination_id);
-        }
+        $new_destination = currentTeam()->findDestination($destination_id);
         if (! $new_destination) {
             return $this->addError('destination_id', 'Destination not found.');
         }
@@ -90,6 +85,7 @@ class ResourceOperations extends Component
                 'status' => 'exited',
                 'started_at' => null,
                 'destination_id' => $new_destination->id,
+                'destination_type' => $new_destination->getMorphClass(),
             ]);
             $new_resource->save();
 
