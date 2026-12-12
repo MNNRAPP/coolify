@@ -63,7 +63,7 @@ const wss = new WebSocketServer({ server, path: '/terminal/ws', verifyClient: ve
 
 wss.on('connection', async (ws, req) => {
     const userId = generateUserId();
-    const userSession = { ws, userId, ptyProcess: null, isActive: false, authorizedIPs: [] };
+    const userSession = { ws, userId, ptyProcess: null, isActive: false, authorizedServers: [] };
     const { xsrfToken, laravelSession, sessionCookieName } = getSessionCookie(req);
 
     // Verify presence of required tokens
@@ -71,13 +71,19 @@ wss.on('connection', async (ws, req) => {
         ws.close(401, 'Unauthorized: Missing required tokens');
         return;
     }
-    const response = await axios.post(`http://coolify:8080/terminal/auth/ips`, null, {
-        headers: {
-            'Cookie': `${sessionCookieName}=${laravelSession}`,
-            'X-XSRF-TOKEN': xsrfToken
-        },
-    });
-    userSession.authorizedIPs = response.data.ipAddresses || [];
+    try {
+        const response = await axios.post(`http://coolify:8080/terminal/auth/ips`, null, {
+            headers: {
+                'Cookie': `${sessionCookieName}=${laravelSession}`,
+                'X-XSRF-TOKEN': xsrfToken
+            },
+        });
+        userSession.authorizedServers = sanitizeAuthorizedServers(response.data?.servers);
+    } catch (error) {
+        console.error('Authorization error:', error.message);
+        ws.close(1008, 'Unauthorized');
+        return;
+    }
     userSessions.set(userId, userSession);
 
     ws.on('message', (message) => {
@@ -142,21 +148,23 @@ async function handleCommand(ws, command, userId) {
 
     const commandString = command[0].split('\n').join(' ');
     const timeout = extractTimeout(commandString);
-    const sshArgs = extractSshArgs(commandString);
+    const clientArgs = extractSshArgs(commandString);
     const hereDocContent = extractHereDocContent(commandString);
 
-    // Extract target host from SSH command
-    const targetHost = extractTargetHost(sshArgs);
-    if (!targetHost) {
+    const destination = extractDestination(clientArgs);
+    if (!destination) {
         ws.send('Invalid SSH command: No target host found');
         return;
     }
 
-    // Validate target host against authorized IPs
-    if (!userSession.authorizedIPs.includes(targetHost)) {
-        ws.send(`Unauthorized: Target host ${targetHost} not in authorized list`);
+    // Client-supplied ssh options are never forwarded; only the destination is used to
+    // select one of the servers the backend authorized for this session.
+    const targetServer = findAuthorizedServer(userSession.authorizedServers, destination);
+    if (!targetServer) {
+        ws.send('Unauthorized: Target host not in authorized list');
         return;
     }
+    const sshArgs = buildSshArgs(targetServer);
 
     const options = {
         name: 'xterm-color',
@@ -194,20 +202,76 @@ async function handleCommand(ws, command, userId) {
     }
 }
 
-function extractTargetHost(sshArgs) {
-    // Find the argument that matches the pattern user@host
-    const userAtHost = sshArgs.find(arg => {
-        // Skip paths that contain 'storage/app/ssh/keys/'
-        if (arg.includes('storage/app/ssh/keys/')) {
-            return false;
-        }
-        return /^[^@]+@[^@]+$/.test(arg);
-    });
-    if (!userAtHost) return null;
+const SSH_KEYS_DIR = '/var/www/html/storage/app/ssh/keys/';
+const SSH_USER_PATTERN = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
+const SSH_HOST_PATTERN = /^[A-Za-z0-9_.:\[\]][A-Za-z0-9_.:\[\]-]*$/;
+const SSH_KEY_FILE_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_@.-]*$/;
 
-    // Extract host from user@host
-    const host = userAtHost.split('@')[1];
-    return host;
+function sanitizeAuthorizedServers(servers) {
+    if (!Array.isArray(servers)) return [];
+
+    return servers.filter(server => {
+        if (!server || typeof server !== 'object') return false;
+        const { ip, user, port, privateKeyLocation } = server;
+        if (typeof ip !== 'string' || !SSH_HOST_PATTERN.test(ip)) return false;
+        if (typeof user !== 'string' || !SSH_USER_PATTERN.test(user)) return false;
+        if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+        if (typeof privateKeyLocation !== 'string' || !privateKeyLocation.startsWith(SSH_KEYS_DIR)) return false;
+        return SSH_KEY_FILE_PATTERN.test(privateKeyLocation.slice(SSH_KEYS_DIR.length));
+    }).map(({ ip, user, port, privateKeyLocation, cloudflareTunnel }) => ({
+        ip,
+        user,
+        port,
+        privateKeyLocation,
+        cloudflareTunnel: cloudflareTunnel === true,
+    }));
+}
+
+function extractDestination(clientArgs) {
+    const userAtHost = clientArgs[clientArgs.length - 1];
+    if (typeof userAtHost !== 'string') return null;
+
+    const match = userAtHost.match(/^([^@]+)@([^@]+)$/);
+    if (!match) return null;
+
+    const portIndex = clientArgs.indexOf('-p');
+    const port = portIndex !== -1 ? parseInt(clientArgs[portIndex + 1], 10) : null;
+
+    return { user: match[1], host: match[2], port: Number.isInteger(port) ? port : null };
+}
+
+function findAuthorizedServer(servers, destination) {
+    const candidates = servers.filter(server =>
+        server.ip === destination.host && server.user === destination.user
+    );
+    if (destination.port !== null) {
+        const byPort = candidates.find(server => server.port === destination.port);
+        if (byPort) return byPort;
+    }
+    return candidates[0] || null;
+}
+
+function buildSshArgs(server) {
+    const args = [
+        '-i', server.privateKeyLocation,
+        '-o', 'StrictHostKeyChecking=no',
+        '-o', 'UserKnownHostsFile=/dev/null',
+        '-o', 'PasswordAuthentication=no',
+        '-o', 'ConnectTimeout=10',
+        '-o', 'ServerAliveInterval=20',
+        '-o', 'LogLevel=ERROR',
+        '-o', 'RequestTTY=yes',
+        '-p', String(server.port),
+    ];
+
+    if (server.cloudflareTunnel) {
+        args.push('-o', 'ProxyCommand=cloudflared access ssh --hostname %h');
+    }
+
+    // "--" stops ssh from parsing the destination or the remote command as options.
+    args.push('--', `${server.user}@${server.ip}`);
+
+    return args;
 }
 
 async function handleError(err, userId) {
@@ -308,20 +372,13 @@ function extractSshArgs(commandString) {
         sshArgs.push(current.trim());
     }
 
-    // Replace RequestTTY=no with RequestTTY=yes
-    sshArgs = sshArgs.map(arg => arg === 'RequestTTY=no' ? 'RequestTTY=yes' : arg);
-
-    // Add RequestTTY=yes if not present
-    if (!sshArgs.includes('RequestTTY=yes') && !sshArgs.some(arg => arg.includes('RequestTTY='))) {
-        sshArgs.push('-o', 'RequestTTY=yes');
-    }
-
     return sshArgs;
 }
 
 function extractHereDocContent(commandString) {
     const delimiterMatch = commandString.match(/<< (\S+)/);
     const delimiter = delimiterMatch ? delimiterMatch[1] : null;
+    if (!delimiter) return '';
     const escapedDelimiter = delimiter.slice(1).trim().replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
     const hereDocRegex = new RegExp(`<< \\\\${escapedDelimiter}([\\s\\S\\.]*?)${escapedDelimiter}`);
     const hereDocMatch = commandString.match(hereDocRegex);
