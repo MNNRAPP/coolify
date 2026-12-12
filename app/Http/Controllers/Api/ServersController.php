@@ -657,6 +657,9 @@ class ServersController extends Controller
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
+        if ($request->user()->cannot('update', $server)) {
+            return response()->json(['message' => 'You are not allowed to update this server.'], 403);
+        }
         if ($request->proxy_type) {
             $validProxyTypes = collect(ProxyTypes::cases())->map(function ($proxyType) {
                 return str($proxyType->value)->lower();
@@ -750,6 +753,9 @@ class ServersController extends Controller
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
+        }
+        if ($request->user()->cannot('delete', $server)) {
+            return response()->json(['message' => 'You are not allowed to delete this server.'], 403);
         }
         if ($server->definedResources()->count() > 0) {
             return response()->json(['message' => 'Server has resources, so you need to delete them before.'], 400);
