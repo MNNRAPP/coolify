@@ -16,6 +16,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
+use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
@@ -23,6 +24,7 @@ use App\Models\StandaloneMongodb;
 use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
+use App\Models\SwarmDocker;
 use App\Models\Team;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -163,6 +165,32 @@ function isInstanceAdmin()
 function currentTeam()
 {
     return Auth::user()?->currentTeam() ?? null;
+}
+
+/**
+ * Resolve a Docker destination that sits on one of the current team's servers.
+ * Returns null when the destination does not exist or belongs to another team.
+ */
+function ownedDestination(mixed $identifier, string $column = 'uuid', bool $includeSwarm = true): StandaloneDocker|SwarmDocker|null
+{
+    $teamId = currentTeam()?->id;
+    if (is_null($teamId) || blank($identifier) || ! is_scalar($identifier) || ! in_array($column, ['uuid', 'id'], true)) {
+        return null;
+    }
+
+    $classes = $includeSwarm ? [StandaloneDocker::class, SwarmDocker::class] : [StandaloneDocker::class];
+    foreach ($classes as $class) {
+        $destination = $class::query()
+            ->where($column, $identifier)
+            ->whereHas('server', fn ($query) => $query->where('team_id', $teamId))
+            ->with('server')
+            ->first();
+        if ($destination) {
+            return $destination;
+        }
+    }
+
+    return null;
 }
 
 function showBoarding(): bool
