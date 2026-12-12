@@ -115,7 +115,7 @@
                     </div>
                     <div class="flex flex-col sm:flex-row items-start sm:items-end gap-2">
                         <h2 class="pt-4">Permissions</h2>
-                        @can('view', $github_app)
+                        @can('update', $github_app)
                             <x-forms.button wire:click.prevent="checkPermissions">Refetch</x-forms.button>
                             <a href="{{ getPermissionsPath($github_app) }}">
                                 <x-forms.button>
@@ -217,7 +217,7 @@
             </div>
         </div>
         <div class="flex flex-col gap-2">
-            @can('create', $github_app)
+            @can('update', $github_app)
                 <h3>Manual Installation</h3>
                 <div class="flex gap-2 items-center">
                     If you want to fill the form manually, you can continue below. Only for advanced users.
@@ -237,7 +237,7 @@
             @endcan
             <div class="flex flex-col">
                 <div class="pb-10">
-                    @can('create', $github_app)
+                    @can('update', $github_app)
                         @if (!isCloud() || isDev())
                             <div class="flex flex-col sm:flex-row items-start sm:items-end gap-2">
                                 <x-forms.select wire:model.live='webhook_endpoint' label="Webhook Endpoint"
