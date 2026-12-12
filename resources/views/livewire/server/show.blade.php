@@ -148,9 +148,7 @@
                     </x-slide-over>
                     @if ($server->validation_logs)
                         <h4>Previous Validation Logs</h4>
-                        <div class="pb-8">
-                            {!! $server->validation_logs !!}
-                        </div>
+                        <div class="pb-8 whitespace-pre-line">{!! formatServerValidationLog($server->validation_logs) !!}</div>
                     @endif
                 @endif
                 @if ((!$isReachable || !$isUsable) && $server->id === 0)

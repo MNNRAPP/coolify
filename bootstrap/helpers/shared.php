@@ -3416,3 +3416,22 @@ function verifyPasswordConfirmation(mixed $password, ?Livewire\Component $compon
 
     return true;
 }
+
+/**
+ * Validation logs contain text returned by remote hosts (e.g. SSH errors),
+ * so they are stored as plain text and must be escaped before rendering.
+ * Only the fixed documentation URLs below are turned into links.
+ */
+function formatServerValidationLog(?string $log): string
+{
+    $html = e($log ?? '');
+    foreach ([
+        'https://coolify.io/docs/knowledge-base/server/openssh',
+        'https://docs.docker.com/engine/install/#server',
+    ] as $url) {
+        $escapedUrl = e($url);
+        $html = str_replace($escapedUrl, '<a target="_blank" rel="noopener noreferrer" class="underline" href="'.$escapedUrl.'">'.$escapedUrl.'</a>', $html);
+    }
+
+    return $html;
+}

@@ -30,7 +30,7 @@ class ValidateServer
         ]);
         ['uptime' => $this->uptime, 'error' => $error] = $server->validateConnection();
         if (! $this->uptime) {
-            $this->error = 'Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="text-black underline dark:text-white" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br><div class="text-error">Error: '.$error.'</div>';
+            $this->error = "Server is not reachable. Please validate your configuration and connection.\nCheck this documentation for further help: https://coolify.io/docs/knowledge-base/server/openssh\n\nError: ".$error;
             $server->update([
                 'validation_logs' => $this->error,
             ]);
@@ -38,7 +38,7 @@ class ValidateServer
         }
         $this->supported_os_type = $server->validateOS();
         if (! $this->supported_os_type) {
-            $this->error = 'Server OS type is not supported. Please install Docker manually before continuing: <a target="_blank" class="text-black underline dark:text-white" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+            $this->error = 'Server OS type is not supported. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
             $server->update([
                 'validation_logs' => $this->error,
             ]);
@@ -58,7 +58,7 @@ class ValidateServer
         $this->docker_installed = $server->validateDockerEngine();
         $this->docker_compose_installed = $server->validateDockerCompose();
         if (! $this->docker_installed || ! $this->docker_compose_installed) {
-            $this->error = 'Docker Engine is not installed. Please install Docker manually before continuing: <a target="_blank" class="text-black underline dark:text-white" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+            $this->error = 'Docker Engine is not installed. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
             $server->update([
                 'validation_logs' => $this->error,
             ]);
@@ -69,7 +69,7 @@ class ValidateServer
         if ($this->docker_version) {
             return 'OK';
         } else {
-            $this->error = 'Docker Engine is not installed. Please install Docker manually before continuing: <a target="_blank" class="text-black underline dark:text-white" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+            $this->error = 'Docker Engine is not installed. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
             $server->update([
                 'validation_logs' => $this->error,
             ]);

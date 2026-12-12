@@ -89,7 +89,7 @@ class ValidateAndInstall extends Component
         $this->authorize('update', $this->server);
         ['uptime' => $this->uptime, 'error' => $error] = $this->server->validateConnection();
         if (! $this->uptime) {
-            $this->error = 'Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="text-black underline dark:text-white" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br><div class="text-error">Error: '.$error.'</div>';
+            $this->error = "Server is not reachable. Please validate your configuration and connection.\nCheck this documentation for further help: https://coolify.io/docs/knowledge-base/server/openssh\n\nError: ".$error;
             $this->server->update([
                 'validation_logs' => $this->error,
             ]);
@@ -103,7 +103,7 @@ class ValidateAndInstall extends Component
     {
         $this->supported_os_type = $this->server->validateOS();
         if (! $this->supported_os_type) {
-            $this->error = 'Server OS type is not supported. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+            $this->error = 'Server OS type is not supported. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
             $this->server->update([
                 'validation_logs' => $this->error,
             ]);
@@ -157,7 +157,7 @@ class ValidateAndInstall extends Component
         if (! $this->docker_installed || ! $this->docker_compose_installed) {
             if ($this->install) {
                 if ($this->number_of_tries == $this->max_tries) {
-                    $this->error = 'Docker Engine could not be installed. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+                    $this->error = 'Docker Engine could not be installed. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
                     $this->server->update([
                         'validation_logs' => $this->error,
                     ]);
@@ -174,7 +174,7 @@ class ValidateAndInstall extends Component
                     return;
                 }
             } else {
-                $this->error = 'Docker Engine is not installed. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+                $this->error = 'Docker Engine is not installed. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
                 $this->server->update([
                     'validation_logs' => $this->error,
                 ]);
@@ -212,7 +212,7 @@ class ValidateAndInstall extends Component
                 StartProxy::dispatch($this->server);
             } else {
                 $requiredDockerVersion = str(config('constants.docker.minimum_required_version'))->before('.');
-                $this->error = 'Minimum Docker Engine version '.$requiredDockerVersion.' is not installed. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+                $this->error = 'Minimum Docker Engine version '.$requiredDockerVersion.' is not installed. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
                 $this->server->update([
                     'validation_logs' => $this->error,
                 ]);

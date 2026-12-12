@@ -146,7 +146,7 @@
         @endif
         <livewire:activity-monitor header="{{ $installationStep }} Installation Logs" :showWaiting="false" />
         @isset($error)
-            <pre class="font-bold whitespace-pre-line text-error">{!! $error !!}</pre>
+            <pre class="font-bold whitespace-pre-line text-error">{!! formatServerValidationLog($error) !!}</pre>
             <x-forms.button canGate="update" :canResource="$server" wire:click="retry" class="mt-4">
                 Retry Validation
             </x-forms.button>
