@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -293,6 +294,21 @@ test('a root team member cannot enable public registration', function () {
     expect(InstanceSettings::findOrFail(0)->is_registration_enabled)->toBeFalse();
 
     $this->get(route('settings.advanced'))->assertRedirect(route('dashboard'));
+});
+
+test('a root team member cannot turn off two-step confirmation', function () {
+    InstanceSettings::findOrFail(0)->update(['disable_two_step_confirmation' => false]);
+    $this->attacker->forceFill([
+        'password' => Hash::make('placeholder-password'),
+    ])->save();
+
+    runIfMounted(function () {
+        Livewire::test(SettingsAdvanced::class)
+            ->set('disable_two_step_confirmation', true)
+            ->call('toggleTwoStepConfirmation', 'placeholder-password');
+    });
+
+    expect((bool) InstanceSettings::findOrFail(0)->disable_two_step_confirmation)->toBeFalse();
 });
 
 test('a root team member cannot change instance settings used to configure the host proxy', function () {
