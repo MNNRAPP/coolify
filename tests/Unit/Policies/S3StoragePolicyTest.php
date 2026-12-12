@@ -68,7 +68,7 @@ it('denies team member to update S3 storage from another team', function () {
     expect($policy->update($user, $storage))->toBeFalse();
 });
 
-it('allows team member to delete S3 storage from their team', function () {
+it('denies a team member update of S3 storage from their team', function () {
     $teams = collect([
         (object) ['id' => 1, 'pivot' => (object) ['role' => 'member']],
     ]);
@@ -81,7 +81,23 @@ it('allows team member to delete S3 storage from their team', function () {
     $storage->team_id = 1;
 
     $policy = new S3StoragePolicy;
-    expect($policy->delete($user, $storage))->toBeTrue();
+    expect($policy->update($user, $storage))->toBeFalse();
+});
+
+it('denies a team member delete of S3 storage from their team', function () {
+    $teams = collect([
+        (object) ['id' => 1, 'pivot' => (object) ['role' => 'member']],
+    ]);
+
+    $user = Mockery::mock(User::class)->makePartial();
+    $user->shouldReceive('getAttribute')->with('teams')->andReturn($teams);
+
+    $storage = Mockery::mock(S3Storage::class)->makePartial();
+    $storage->shouldReceive('getAttribute')->with('team_id')->andReturn(1);
+    $storage->team_id = 1;
+
+    $policy = new S3StoragePolicy;
+    expect($policy->delete($user, $storage))->toBeFalse();
 });
 
 it('denies team member to delete S3 storage from another team', function () {
