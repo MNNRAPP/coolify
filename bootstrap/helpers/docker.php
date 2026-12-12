@@ -1241,6 +1241,7 @@ function validateComposeFile(string $compose, int $server_id): string|Throwable
 
 function getContainerLogs(Server $server, string $container_id, int $lines = 100): string
 {
+    $container_id = escapeshellarg($container_id);
     if ($server->isSwarm()) {
         $output = instant_remote_process([
             "docker service logs -n {$lines} {$container_id} 2>&1",

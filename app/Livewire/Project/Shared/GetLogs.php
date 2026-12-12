@@ -17,6 +17,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use Illuminate\Support\Facades\Process;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class GetLogs extends Component
@@ -29,8 +30,10 @@ class GetLogs extends Component
 
     public ServiceApplication|ServiceDatabase|null $servicesubtype = null;
 
+    #[Locked]
     public Server $server;
 
+    #[Locked]
     public ?string $container = null;
 
     public ?string $displayName = null;
@@ -120,20 +123,25 @@ class GetLogs extends Component
         if (! $refresh && ! $this->expandByDefault && ($this->resource?->getMorphClass() === \App\Models\Service::class || str($this->container)->contains('-pr-'))) {
             return;
         }
-        if ($this->numberOfLines <= 0 || is_null($this->numberOfLines)) {
+        if (is_null($this->numberOfLines) || $this->numberOfLines <= 0) {
             $this->numberOfLines = 1000;
         }
+        $lines = (int) $this->numberOfLines;
         if ($this->container) {
+            if (! self::isValidContainerName($this->container)) {
+                throw new \InvalidArgumentException('Invalid container name.');
+            }
+            $container = escapeshellarg($this->container);
             if ($this->showTimeStamps) {
                 if ($this->server->isSwarm()) {
-                    $command = "docker service logs -n {$this->numberOfLines} -t {$this->container}";
+                    $command = "docker service logs -n {$lines} -t {$container}";
                     if ($this->server->isNonRoot()) {
                         $command = parseCommandsByLineForSudo(collect($command), $this->server);
                         $command = $command[0];
                     }
                     $sshCommand = SshMultiplexingHelper::generateSshCommand($this->server, $command);
                 } else {
-                    $command = "docker logs -n {$this->numberOfLines} -t {$this->container}";
+                    $command = "docker logs -n {$lines} -t {$container}";
                     if ($this->server->isNonRoot()) {
                         $command = parseCommandsByLineForSudo(collect($command), $this->server);
                         $command = $command[0];
@@ -142,14 +150,14 @@ class GetLogs extends Component
                 }
             } else {
                 if ($this->server->isSwarm()) {
-                    $command = "docker service logs -n {$this->numberOfLines} {$this->container}";
+                    $command = "docker service logs -n {$lines} {$container}";
                     if ($this->server->isNonRoot()) {
                         $command = parseCommandsByLineForSudo(collect($command), $this->server);
                         $command = $command[0];
                     }
                     $sshCommand = SshMultiplexingHelper::generateSshCommand($this->server, $command);
                 } else {
-                    $command = "docker logs -n {$this->numberOfLines} {$this->container}";
+                    $command = "docker logs -n {$lines} {$container}";
                     if ($this->server->isNonRoot()) {
                         $command = parseCommandsByLineForSudo(collect($command), $this->server);
                         $command = $command[0];
@@ -176,6 +184,11 @@ class GetLogs extends Component
             // Only update outputs after new data is ready (atomic update prevents flicker)
             $this->outputs = $newOutputs;
         }
+    }
+
+    public static function isValidContainerName(string $name): bool
+    {
+        return preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9_.-]*\z/', $name) === 1;
     }
 
     public function copyLogs(): string
