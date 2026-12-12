@@ -44,7 +44,7 @@ class ValidateAndInstallServerJob implements ShouldQueue
             // Validate connection
             ['uptime' => $uptime, 'error' => $error] = $this->server->validateConnection();
             if (! $uptime) {
-                $errorMessage = 'Server is not reachable. Please validate your configuration and connection.<br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: '.$error;
+                $errorMessage = "Server is not reachable. Please validate your configuration and connection.\nCheck this documentation for further help: https://coolify.io/docs/knowledge-base/server/openssh\n\nError: ".$error;
                 $this->server->update([
                     'validation_logs' => $errorMessage,
                     'is_validating' => false,
@@ -60,7 +60,7 @@ class ValidateAndInstallServerJob implements ShouldQueue
             // Validate OS
             $supportedOsType = $this->server->validateOS();
             if (! $supportedOsType) {
-                $errorMessage = 'Server OS type is not supported. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+                $errorMessage = 'Server OS type is not supported. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
                 $this->server->update([
                     'validation_logs' => $errorMessage,
                     'is_validating' => false,
@@ -115,7 +115,7 @@ class ValidateAndInstallServerJob implements ShouldQueue
             if (! $dockerInstalled || ! $dockerComposeInstalled) {
                 // Try to install Docker
                 if ($this->numberOfTries >= $this->maxTries) {
-                    $errorMessage = 'Docker Engine could not be installed after '.$this->maxTries.' attempts. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+                    $errorMessage = 'Docker Engine could not be installed after '.$this->maxTries.' attempts. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
                     $this->server->update([
                         'validation_logs' => $errorMessage,
                         'is_validating' => false,
@@ -146,7 +146,7 @@ class ValidateAndInstallServerJob implements ShouldQueue
             $dockerVersion = $this->server->validateDockerEngineVersion();
             if (! $dockerVersion) {
                 $requiredDockerVersion = str(config('constants.docker.minimum_required_version'))->before('.');
-                $errorMessage = 'Minimum Docker Engine version '.$requiredDockerVersion.' is not installed. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.';
+                $errorMessage = 'Minimum Docker Engine version '.$requiredDockerVersion.' is not installed. Please install Docker manually before continuing: https://docs.docker.com/engine/install/#server';
                 $this->server->update([
                     'validation_logs' => $errorMessage,
                     'is_validating' => false,
