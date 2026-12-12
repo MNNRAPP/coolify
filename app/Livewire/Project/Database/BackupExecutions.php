@@ -3,12 +3,15 @@
 namespace App\Livewire\Project\Database;
 
 use App\Models\ScheduledDatabaseBackup;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
 class BackupExecutions extends Component
 {
+    use AuthorizesRequests;
+
     public ?ScheduledDatabaseBackup $backup = null;
 
     public $database;
@@ -45,6 +48,7 @@ class BackupExecutions extends Component
     public function cleanupFailed()
     {
         if ($this->backup) {
+            $this->authorize('manageBackups', $this->backup->database);
             $this->backup->executions()->where('status', 'failed')->delete();
             $this->refreshBackupExecutions();
             $this->dispatch('success', 'Failed backups cleaned up.');
@@ -54,6 +58,7 @@ class BackupExecutions extends Component
     public function cleanupDeleted()
     {
         if ($this->backup) {
+            $this->authorize('manageBackups', $this->backup->database);
             $deletedCount = $this->backup->executions()->where('local_storage_deleted', true)->count();
             if ($deletedCount > 0) {
                 $this->backup->executions()->where('local_storage_deleted', true)->delete();
@@ -67,6 +72,8 @@ class BackupExecutions extends Component
 
     public function deleteBackup($executionId, $password)
     {
+        $this->authorize('manageBackups', $this->backup->database);
+
         if (! verifyPasswordConfirmation($password, $this)) {
             return;
         }

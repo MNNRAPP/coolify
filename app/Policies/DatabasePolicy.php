@@ -20,8 +20,9 @@ class DatabasePolicy
      */
     public function view(User $user, $database): bool
     {
-        // return $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        $teamId = $this->teamIdOf($database);
+
+        return $teamId !== null && $user->teams->contains('id', $teamId);
     }
 
     /**
@@ -29,8 +30,10 @@ class DatabasePolicy
      */
     public function create(User $user): bool
     {
-        // return $user->isAdmin();
-        return true;
+        // API tokens are scoped to a single team, which may differ from the session's team.
+        $teamId = data_get($user->currentAccessToken(), 'team_id') ?? currentTeam()?->id;
+
+        return $teamId !== null && $user->isAdminOfTeam((int) $teamId);
     }
 
     /**
@@ -38,12 +41,11 @@ class DatabasePolicy
      */
     public function update(User $user, $database)
     {
-        // if ($user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id)) {
-        //    return Response::allow();
-        // }
+        if ($this->isAdminOfDatabaseTeam($user, $database)) {
+            return Response::allow();
+        }
 
-        // return Response::deny('As a member, you cannot update this database.<br/><br/>You need at least admin or owner permissions.');
-        return true;
+        return Response::deny('As a member, you cannot update this database.<br/><br/>You need at least admin or owner permissions.');
     }
 
     /**
@@ -51,8 +53,7 @@ class DatabasePolicy
      */
     public function delete(User $user, $database): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        return $this->isAdminOfDatabaseTeam($user, $database);
     }
 
     /**
@@ -60,8 +61,7 @@ class DatabasePolicy
      */
     public function restore(User $user, $database): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        return $this->isAdminOfDatabaseTeam($user, $database);
     }
 
     /**
@@ -69,8 +69,7 @@ class DatabasePolicy
      */
     public function forceDelete(User $user, $database): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        return $this->isAdminOfDatabaseTeam($user, $database);
     }
 
     /**
@@ -78,8 +77,7 @@ class DatabasePolicy
      */
     public function manage(User $user, $database): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        return $this->isAdminOfDatabaseTeam($user, $database);
     }
 
     /**
@@ -87,8 +85,7 @@ class DatabasePolicy
      */
     public function manageBackups(User $user, $database): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        return $this->isAdminOfDatabaseTeam($user, $database);
     }
 
     /**
@@ -96,7 +93,24 @@ class DatabasePolicy
      */
     public function manageEnvironment(User $user, $database): bool
     {
-        // return $user->isAdmin() && $user->teams->contains('id', $database->team()->first()->id);
-        return true;
+        return $this->isAdminOfDatabaseTeam($user, $database);
+    }
+
+    /**
+     * The role is checked in the team that owns the database, not the user's
+     * currently selected team, so being an admin elsewhere grants nothing here.
+     */
+    private function isAdminOfDatabaseTeam(User $user, $database): bool
+    {
+        $teamId = $this->teamIdOf($database);
+
+        return $teamId !== null && $user->isAdminOfTeam($teamId);
+    }
+
+    private function teamIdOf($database): ?int
+    {
+        $teamId = data_get($database?->team(), 'id');
+
+        return $teamId === null ? null : (int) $teamId;
     }
 }
