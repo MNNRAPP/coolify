@@ -43,6 +43,8 @@ class Upgrade extends Component
 
     public function upgrade()
     {
+        abort_unless(isInstanceAdmin() && ! isCloud(), 403);
+
         try {
             if ($this->updateInProgress) {
                 return;
