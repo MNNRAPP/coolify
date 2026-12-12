@@ -11,7 +11,7 @@
             placeholder='services:
   ghost:
     documentation: https://ghost.org/docs/config
-    image: ghost:5
+    image: ghost:6.83.0
     volumes:
       - ghost-content-data:/var/lib/ghost/content
     environment:
