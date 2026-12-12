@@ -295,19 +295,7 @@ class User extends Authenticatable implements SendsEmail
 
     public function isInstanceAdmin()
     {
-        $found_root_team = Auth::user()->teams->filter(function ($team) {
-            if ($team->id == 0) {
-                if (! Auth::user()->isAdmin()) {
-                    return false;
-                }
-
-                return true;
-            }
-
-            return false;
-        });
-
-        return $found_root_team->count() > 0;
+        return $this->canAccessSystemResources();
     }
 
     public function currentTeam()
