@@ -56,15 +56,16 @@ class ApiTokens extends Component
     {
         $this->refreshPermissionFlags();
         $this->permissions = array_values(array_intersect($this->permissions, self::ABILITIES));
+        $requested = array_merge($this->permissions, (array) $permissionToUpdate);
 
-        if (in_array('root', $this->permissions) && ! $this->canUseRootPermissions) {
+        if (in_array('root', $requested, true) && ! $this->canUseRootPermissions) {
             $this->dispatch('error', 'You do not have permission to use root permissions.');
             $this->permissions = array_values(array_diff($this->permissions, ['root']));
 
             return;
         }
 
-        if (array_intersect(['write', 'write:sensitive'], $this->permissions) && ! $this->canUseWritePermissions) {
+        if (array_intersect(['write', 'write:sensitive'], $requested) && ! $this->canUseWritePermissions) {
             $this->dispatch('error', 'You do not have permission to use write permissions.');
             $this->permissions = array_values(array_diff($this->permissions, ['write', 'write:sensitive']));
 
