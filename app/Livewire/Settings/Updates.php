@@ -25,6 +25,8 @@ class Updates extends Component
 
     public function mount()
     {
+        $this->authorizeInstanceAdmin();
+
         $this->server = Server::findOrFail(0);
 
         $this->settings = instanceSettings();
@@ -35,6 +37,8 @@ class Updates extends Component
 
     public function instantSave()
     {
+        $this->authorizeInstanceAdmin();
+
         try {
             if ($this->settings->is_auto_update_enabled === true) {
                 $this->validate([
@@ -53,6 +57,8 @@ class Updates extends Component
 
     public function submit()
     {
+        $this->authorizeInstanceAdmin();
+
         try {
             $this->resetErrorBag();
             $this->validate();
@@ -84,6 +90,8 @@ class Updates extends Component
 
     public function checkManually()
     {
+        $this->authorizeInstanceAdmin();
+
         CheckForUpdatesJob::dispatchSync();
         $this->dispatch('updateAvailable');
         $settings = instanceSettings();
@@ -92,6 +100,11 @@ class Updates extends Component
         } else {
             $this->dispatch('success', 'No new version available.');
         }
+    }
+
+    private function authorizeInstanceAdmin(): void
+    {
+        abort_unless(isInstanceAdmin(), 403);
     }
 
     public function render()
