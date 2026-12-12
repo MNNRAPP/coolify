@@ -7,7 +7,6 @@ use App\Actions\Database\StopDatabase;
 use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
 use App\Jobs\VolumeCloneJob;
-use App\Models\Environment;
 use App\Models\Project;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
@@ -352,10 +351,29 @@ class ResourceOperations extends Component
     {
         try {
             $this->authorize('update', $this->resource);
-            $new_environment = Environment::findOrFail($environment_id);
-            $this->resource->update([
-                'environment_id' => $environment_id,
-            ]);
+            $environment_id = filter_var($environment_id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($environment_id === false) {
+                throw new \Exception('Environment not found.');
+            }
+            $team_id = currentTeam()->id;
+
+            // The team check and the write must be one statement, so the destination
+            // cannot change owner between being authorized and receiving the resource.
+            $moved = $this->resource->newQuery()
+                ->whereKey($this->resource->getKey())
+                ->whereExists(function ($query) use ($environment_id, $team_id) {
+                    $query->selectRaw('1')
+                        ->from('environments')
+                        ->join('projects', 'projects.id', '=', 'environments.project_id')
+                        ->where('environments.id', $environment_id)
+                        ->where('projects.team_id', $team_id);
+                })
+                ->update(['environment_id' => $environment_id]);
+            if ($moved !== 1) {
+                throw new \Exception('Environment not found.');
+            }
+            $this->resource->refresh();
+            $new_environment = $this->resource->environment()->with('project')->firstOrFail();
             if ($this->resource->type() === 'application') {
                 $route = route('project.application.configuration', [
                     'project_uuid' => $new_environment->project->uuid,
