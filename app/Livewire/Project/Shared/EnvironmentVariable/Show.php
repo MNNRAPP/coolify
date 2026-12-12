@@ -192,7 +192,7 @@ class Show extends Component
             $this->dispatch('envsUpdated');
             $this->dispatch('configurationChanged');
         } catch (\Exception $e) {
-            return handleError($e);
+            return handleError($e, $this);
         }
     }
 
@@ -282,7 +282,7 @@ class Show extends Component
             $this->dispatch('environmentVariableDeleted');
             $this->dispatch('success', 'Environment variable deleted successfully.');
         } catch (\Exception $e) {
-            return handleError($e);
+            return handleError($e, $this);
         }
     }
 }
