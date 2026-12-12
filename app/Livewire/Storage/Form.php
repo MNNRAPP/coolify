@@ -102,9 +102,12 @@ class Form extends Component
             $this->endpoint = $this->storage->endpoint;
             $this->bucket = $this->storage->bucket;
             $this->region = $this->storage->region;
-            $this->key = $this->storage->key;
-            $this->secret = $this->storage->secret;
             $this->isUsable = $this->storage->is_usable;
+
+            // Credentials are sent to the browser, so only load them for users who may manage them.
+            $canManage = auth()->user()?->can('update', $this->storage) ?? false;
+            $this->key = $canManage ? $this->storage->key : '';
+            $this->secret = $canManage ? $this->storage->secret : '';
         }
     }
 
