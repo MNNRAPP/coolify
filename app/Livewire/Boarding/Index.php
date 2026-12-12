@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Services\ConfigurationRepository;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Visus\Cuid2\Cuid2;
 
@@ -62,6 +63,7 @@ class Index extends Component
 
     public bool $isCloudflareTunnel = false;
 
+    #[Locked]
     public ?Server $createdServer = null;
 
     public Collection $projects;
@@ -69,6 +71,7 @@ class Index extends Component
     #[\Livewire\Attributes\Url(keep: true)]
     public ?int $selectedProject = null;
 
+    #[Locked]
     public ?Project $createdProject = null;
 
     public bool $dockerInstallationStarted = false;
@@ -106,7 +109,7 @@ class Index extends Component
 
         // Restore state when coming from URL with query params
         if ($this->selectedServerType === 'localhost' && $this->selectedExistingServer === 0) {
-            $this->createdServer = Server::find(0);
+            $this->createdServer = $this->findAuthorizedServer(0);
             if ($this->createdServer) {
                 $this->serverPublicKey = $this->createdServer->privateKey->getPublicKey();
             }
@@ -121,7 +124,7 @@ class Index extends Component
             }
 
             if ($this->selectedExistingServer) {
-                $this->createdServer = Server::find($this->selectedExistingServer);
+                $this->createdServer = $this->findAuthorizedServer($this->selectedExistingServer);
                 if ($this->createdServer) {
                     $this->serverPublicKey = $this->createdServer->privateKey->getPublicKey();
                     $this->updateServerDetails();
@@ -145,7 +148,7 @@ class Index extends Component
         }
 
         if ($this->selectedProject) {
-            $this->createdProject = Project::find($this->selectedProject);
+            $this->createdProject = Project::ownedByCurrentTeam()->find($this->selectedProject);
             if (! $this->createdProject) {
                 $this->projects = Project::ownedByCurrentTeam(['name'])->get();
             }
@@ -184,11 +187,13 @@ class Index extends Component
     {
         $this->selectedServerType = $type;
         if ($this->selectedServerType === 'localhost') {
-            $this->createdServer = Server::find(0);
-            $this->selectedExistingServer = 0;
+            $this->createdServer = $this->findAuthorizedServer(0);
             if (! $this->createdServer) {
-                return $this->dispatch('error', 'Localhost server is not found. Something went wrong during installation. Please try to reinstall or contact support.');
+                $this->selectedExistingServer = null;
+
+                return $this->dispatch('error', 'Localhost server is not found or you are not allowed to use it.');
             }
+            $this->selectedExistingServer = 0;
             $this->serverPublicKey = $this->createdServer->privateKey->getPublicKey();
 
             return $this->validateServer('localhost');
@@ -203,6 +208,43 @@ class Index extends Component
         }
     }
 
+    private function findAuthorizedServer(?int $serverId): ?Server
+    {
+        if (is_null($serverId)) {
+            return null;
+        }
+        $server = Server::whereTeamId(currentTeam()->id)->whereKey($serverId)->first();
+
+        return $server && $this->canUseServer($server) ? $server : null;
+    }
+
+    private function canUseServer(Server $server): bool
+    {
+        if ((int) $server->team_id !== (int) currentTeam()->id) {
+            return false;
+        }
+        if ((int) $server->id === 0) {
+            return (bool) auth()->user()?->canAccessSystemResources();
+        }
+
+        return true;
+    }
+
+    /**
+     * The current team can change between requests, so the bound server is
+     * re-checked before every operation that connects to it or modifies it.
+     */
+    private function authorizedServer(): Server
+    {
+        $server = $this->createdServer;
+        if (! $server || ! $this->canUseServer($server)) {
+            $this->createdServer = null;
+            abort(403, 'You are not allowed to manage this server.');
+        }
+
+        return $server;
+    }
+
     private function updateServerDetails()
     {
         if ($this->createdServer) {
@@ -213,6 +255,7 @@ class Index extends Component
 
     public function getProxyType()
     {
+        $this->authorizedServer();
         $this->selectProxy(ProxyTypes::TRAEFIK->value);
         $this->getProjects();
     }
@@ -308,19 +351,21 @@ class Index extends Component
 
     public function validateServer()
     {
+        $server = $this->authorizedServer();
+
         try {
             $this->disableSshMux();
 
             // EC2 does not have `uptime` command, lol
-            instant_remote_process(['ls /'], $this->createdServer, true);
+            instant_remote_process(['ls /'], $server, true);
 
-            $this->createdServer->settings()->update([
+            $server->settings()->update([
                 'is_reachable' => true,
             ]);
             $this->serverReachable = true;
         } catch (\Throwable $e) {
             $this->serverReachable = false;
-            $this->createdServer->settings()->update([
+            $server->settings()->update([
                 'is_reachable' => false,
             ]);
 
@@ -329,7 +374,7 @@ class Index extends Component
 
         try {
             // Check prerequisites
-            $validationResult = $this->createdServer->validatePrerequisites();
+            $validationResult = $server->validatePrerequisites();
             if (! $validationResult['success']) {
                 // Check if we've exceeded max attempts
                 if ($this->prerequisiteInstallAttempts >= $this->maxPrerequisiteInstallAttempts) {
@@ -338,7 +383,7 @@ class Index extends Component
                 }
 
                 // Start async installation and wait for completion via ActivityMonitor
-                $activity = $this->createdServer->installPrerequisites();
+                $activity = $server->installPrerequisites();
                 $this->prerequisiteInstallAttempts++;
                 $this->dispatch('activityMonitor', $activity->id, 'prerequisitesInstalled');
 
@@ -347,7 +392,7 @@ class Index extends Component
             }
 
             // Prerequisites are already installed, continue with validation
-            $this->continueValidation();
+            $this->continueValidation($server);
         } catch (\Throwable $e) {
             return handleError(error: $e, livewire: $this);
         }
@@ -355,9 +400,11 @@ class Index extends Component
 
     public function handlePrerequisitesInstalled()
     {
+        $server = $this->authorizedServer();
+
         try {
             // Revalidate prerequisites after installation completes
-            $validationResult = $this->createdServer->validatePrerequisites();
+            $validationResult = $server->validatePrerequisites();
             if (! $validationResult['success']) {
                 // Installation completed but prerequisites still missing - retry
                 $missingCommands = implode(', ', $validationResult['missing']);
@@ -367,7 +414,7 @@ class Index extends Component
                 }
 
                 // Try again
-                $activity = $this->createdServer->installPrerequisites();
+                $activity = $server->installPrerequisites();
                 $this->prerequisiteInstallAttempts++;
                 $this->dispatch('activityMonitor', $activity->id, 'prerequisitesInstalled');
 
@@ -375,27 +422,27 @@ class Index extends Component
             }
 
             // Prerequisites validated successfully - continue with Docker validation
-            $this->continueValidation();
+            $this->continueValidation($server);
         } catch (\Throwable $e) {
             return handleError(error: $e, livewire: $this);
         }
     }
 
-    private function continueValidation()
+    private function continueValidation(Server $server)
     {
         try {
-            $dockerVersion = instant_remote_process(["docker version|head -2|grep -i version| awk '{print $2}'"], $this->createdServer, true);
+            $dockerVersion = instant_remote_process(["docker version|head -2|grep -i version| awk '{print $2}'"], $server, true);
             $dockerVersion = checkMinimumDockerEngineVersion($dockerVersion);
             if (is_null($dockerVersion)) {
                 $this->currentState = 'validate-server';
                 throw new \Exception('Docker not found or old version is installed.');
             }
-            $this->createdServer->settings()->update([
+            $server->settings()->update([
                 'is_usable' => true,
             ]);
             $this->getProxyType();
         } catch (\Throwable $e) {
-            $this->createdServer->settings()->update([
+            $server->settings()->update([
                 'is_usable' => false,
             ]);
 
@@ -408,11 +455,12 @@ class Index extends Component
         if (! $proxyType) {
             return $this->getProjects();
         }
-        $this->createdServer->proxy->type = $proxyType;
-        $this->createdServer->proxy->status = 'exited';
-        $this->createdServer->proxy->last_saved_settings = null;
-        $this->createdServer->proxy->last_applied_settings = null;
-        $this->createdServer->save();
+        $server = $this->authorizedServer();
+        $server->proxy->type = $proxyType;
+        $server->proxy->status = 'exited';
+        $server->proxy->last_saved_settings = null;
+        $server->proxy->last_applied_settings = null;
+        $server->save();
         $this->getProjects();
     }
 
@@ -427,7 +475,10 @@ class Index extends Component
 
     public function selectExistingProject()
     {
-        $this->createdProject = Project::find($this->selectedProject);
+        $this->createdProject = Project::ownedByCurrentTeam()->find($this->selectedProject);
+        if (! $this->createdProject) {
+            return $this->dispatch('error', 'Please select a project.');
+        }
         $this->currentState = 'create-resource';
     }
 
@@ -450,7 +501,7 @@ class Index extends Component
             [
                 'project_uuid' => $this->createdProject->uuid,
                 'environment_uuid' => $this->createdProject->environments->first()->uuid,
-                'server' => $this->createdServer->id,
+                'server' => $this->authorizedServer()->id,
             ]
         );
     }
@@ -462,7 +513,7 @@ class Index extends Component
             'remoteServerUser' => 'required|string',
         ]);
 
-        $this->createdServer->update([
+        $this->authorizedServer()->update([
             'port' => $this->remoteServerPort,
             'user' => $this->remoteServerUser,
             'timezone' => 'UTC',
