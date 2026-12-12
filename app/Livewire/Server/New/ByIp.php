@@ -3,6 +3,7 @@
 namespace App\Livewire\Server\New;
 
 use App\Enums\ProxyTypes;
+use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
 use App\Support\ValidationPatterns;
@@ -106,6 +107,10 @@ class ByIp extends Component
             if (is_null($this->private_key_id)) {
                 return $this->dispatch('error', 'You must select a private key');
             }
+            $privateKey = PrivateKey::ownedByCurrentTeam()->find($this->private_key_id);
+            if (is_null($privateKey)) {
+                return $this->dispatch('error', 'You must select a private key');
+            }
             if (Team::serverLimitReached()) {
                 return $this->dispatch('error', 'You have reached the server limit for your subscription.');
             }
@@ -116,7 +121,7 @@ class ByIp extends Component
                 'user' => $this->user,
                 'port' => $this->port,
                 'team_id' => currentTeam()->id,
-                'private_key_id' => $this->private_key_id,
+                'private_key_id' => $privateKey->id,
             ];
             if ($this->is_build_server) {
                 data_forget($payload, 'proxy');
