@@ -160,18 +160,30 @@ Route::middleware(['auth', 'verified'])->group(function () {
         }
 
         return response()->json(['authenticated' => false], 401);
-    })->name('terminal.auth');
+    })->name('terminal.auth')->middleware('can.access.terminal');
 
     Route::post('/terminal/auth/ips', function () {
         if (auth()->check()) {
             $team = auth()->user()->currentTeam();
-            $ipAddresses = $team->servers->where('settings.is_terminal_enabled', true)->pluck('ip')->toArray();
+            $servers = $team->servers
+                ->where('settings.is_terminal_enabled', true)
+                ->filter(fn ($server) => ! $server->isForceDisabled() && $server->privateKey);
 
-            return response()->json(['ipAddresses' => $ipAddresses], 200);
+            // The realtime terminal builds its ssh arguments only from these stored values.
+            return response()->json([
+                'ipAddresses' => $servers->pluck('ip')->values()->toArray(),
+                'servers' => $servers->map(fn ($server) => [
+                    'ip' => $server->ip,
+                    'user' => $server->user,
+                    'port' => (int) $server->port,
+                    'privateKeyLocation' => $server->privateKey->getKeyLocation(),
+                    'cloudflareTunnel' => (bool) data_get($server, 'settings.is_cloudflare_tunnel'),
+                ])->values()->toArray(),
+            ], 200);
         }
 
-        return response()->json(['ipAddresses' => []], 401);
-    })->name('terminal.auth.ips');
+        return response()->json(['ipAddresses' => [], 'servers' => []], 401);
+    })->name('terminal.auth.ips')->middleware('can.access.terminal');
 
     Route::prefix('invitations')->group(function () {
         Route::get('/{uuid}', [Controller::class, 'acceptInvitation'])->name('team.invitation.accept');
