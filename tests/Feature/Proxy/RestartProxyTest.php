@@ -28,7 +28,7 @@ class RestartProxyTest extends TestCase
         // Create test user and team
         $this->user = User::factory()->create();
         $this->team = Team::factory()->create(['name' => 'Test Team']);
-        $this->user->teams()->attach($this->team);
+        $this->user->teams()->attach($this->team, ['role' => 'owner']);
 
         // Create test server
         $this->server = Server::factory()->create([
