@@ -11,6 +11,8 @@ class ApiTokens extends Component
 {
     use AuthorizesRequests;
 
+    private const ABILITIES = ['root', 'write', 'write:sensitive', 'deploy', 'read', 'read:sensitive'];
+
     public ?string $description = null;
 
     public $tokens = [];
@@ -31,8 +33,7 @@ class ApiTokens extends Component
     public function mount()
     {
         $this->isApiEnabled = InstanceSettings::get()->is_api_enabled;
-        $this->canUseRootPermissions = auth()->user()->can('useRootPermissions', PersonalAccessToken::class);
-        $this->canUseWritePermissions = auth()->user()->can('useWritePermissions', PersonalAccessToken::class);
+        $this->refreshPermissionFlags();
         $this->getTokens();
     }
 
@@ -41,21 +42,32 @@ class ApiTokens extends Component
         $this->tokens = auth()->user()->tokens->sortByDesc('created_at');
     }
 
+    /**
+     * The flags are public so the view can use them, which also lets the client
+     * overwrite them. Always re-evaluate the policy before relying on them.
+     */
+    private function refreshPermissionFlags(): void
+    {
+        $this->canUseRootPermissions = auth()->user()->can('useRootPermissions', PersonalAccessToken::class);
+        $this->canUseWritePermissions = auth()->user()->can('useWritePermissions', PersonalAccessToken::class);
+    }
+
     public function updatedPermissions($permissionToUpdate)
     {
-        // Check if user is trying to use restricted permissions
-        if ($permissionToUpdate == 'root' && ! $this->canUseRootPermissions) {
+        $this->refreshPermissionFlags();
+        $this->permissions = array_values(array_intersect($this->permissions, self::ABILITIES));
+        $requested = array_merge($this->permissions, (array) $permissionToUpdate);
+
+        if (in_array('root', $requested, true) && ! $this->canUseRootPermissions) {
             $this->dispatch('error', 'You do not have permission to use root permissions.');
-            // Remove root from permissions if it was somehow added
-            $this->permissions = array_diff($this->permissions, ['root']);
+            $this->permissions = array_values(array_diff($this->permissions, ['root']));
 
             return;
         }
 
-        if (in_array($permissionToUpdate, ['write', 'write:sensitive']) && ! $this->canUseWritePermissions) {
+        if (array_intersect(['write', 'write:sensitive'], $requested) && ! $this->canUseWritePermissions) {
             $this->dispatch('error', 'You do not have permission to use write permissions.');
-            // Remove write permissions if they were somehow added
-            $this->permissions = array_diff($this->permissions, ['write', 'write:sensitive']);
+            $this->permissions = array_values(array_diff($this->permissions, ['write', 'write:sensitive']));
 
             return;
         }
@@ -78,6 +90,11 @@ class ApiTokens extends Component
     {
         try {
             $this->authorize('create', PersonalAccessToken::class);
+            $this->refreshPermissionFlags();
+
+            if (array_diff($this->permissions, self::ABILITIES)) {
+                throw new \Exception('Invalid token permissions.');
+            }
 
             // Validate permissions based on user role
             if (in_array('root', $this->permissions) && ! $this->canUseRootPermissions) {
