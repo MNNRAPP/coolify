@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Change extends Component
@@ -32,6 +33,7 @@ class Change extends Component
 
     public $parameters;
 
+    #[Locked]
     public ?GithubApp $github_app = null;
 
     // Explicit properties
@@ -90,13 +92,6 @@ class Change extends Component
         'privateKeyId' => 'nullable|int',
     ];
 
-    public function boot()
-    {
-        if ($this->github_app) {
-            $this->github_app->makeVisible(['client_secret', 'webhook_secret']);
-        }
-    }
-
     /**
      * Sync data between component properties and model
      *
@@ -143,10 +138,25 @@ class Change extends Component
         }
     }
 
+    private function ensurePrivateKeyBelongsToAppTeam(): void
+    {
+        if (blank($this->privateKeyId) || (int) $this->privateKeyId === (int) $this->github_app->private_key_id) {
+            return;
+        }
+
+        $belongsToTeam = PrivateKey::where('id', $this->privateKeyId)
+            ->where('team_id', $this->github_app->team_id)
+            ->exists();
+
+        if (! $belongsToTeam) {
+            throw new \Exception('The selected private key does not belong to the team that owns this GitHub App.');
+        }
+    }
+
     public function checkPermissions()
     {
         try {
-            $this->authorize('view', $this->github_app);
+            $this->authorize('update', $this->github_app);
 
             // Validate required fields before attempting to fetch permissions
             $missingFields = [];
@@ -195,14 +205,26 @@ class Change extends Component
         try {
             $github_app_uuid = request()->github_app_uuid;
             $this->github_app = GithubApp::ownedByCurrentTeam()->whereUuid($github_app_uuid)->firstOrFail();
-            $this->github_app->makeVisible(['client_secret', 'webhook_secret']);
+            $this->authorize('view', $this->github_app);
+            $canUpdate = auth()->user()->can('update', $this->github_app);
             $this->privateKeys = PrivateKey::ownedByCurrentTeamCached();
 
-            $this->applications = $this->github_app->applications;
+            if ($canUpdate) {
+                $this->applications = $this->github_app->applications;
+            } else {
+                $this->applications = $this->github_app->applications()
+                    ->whereRelation('environment.project', 'team_id', currentTeam()->id)
+                    ->get();
+            }
             $settings = instanceSettings();
 
             // Sync data from model to properties
             $this->syncData(false);
+
+            if (! $canUpdate) {
+                $this->clientSecret = null;
+                $this->webhookSecret = null;
+            }
 
             // Override name with kebab case for display
             $this->name = str($this->github_app->name)->kebab();
@@ -327,6 +349,7 @@ class Change extends Component
 
             $this->github_app->makeVisible('client_secret')->makeVisible('webhook_secret');
             $this->validate();
+            $this->ensurePrivateKeyBelongsToAppTeam();
 
             $this->syncData(true);
             $this->github_app->save();
@@ -356,6 +379,7 @@ class Change extends Component
             $this->authorize('update', $this->github_app);
 
             $this->github_app->makeVisible('client_secret')->makeVisible('webhook_secret');
+            $this->ensurePrivateKeyBelongsToAppTeam();
 
             $this->syncData(true);
             $this->github_app->save();
