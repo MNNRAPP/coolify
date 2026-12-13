@@ -66,7 +66,7 @@ class PrivateKey extends BaseModel
         });
 
         static::deleted(function ($key) {
-            self::deleteFromStorage($key);
+            DB::afterCommit(fn () => self::deleteFromStorage($key));
         });
     }
 
