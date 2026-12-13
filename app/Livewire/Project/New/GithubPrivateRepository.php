@@ -92,10 +92,15 @@ class GithubPrivateRepository extends Component
 
     public function loadRepositories($github_app_id)
     {
+        $github_app = GithubApp::private()->first(fn ($app) => (int) $app->id === (int) $github_app_id);
+        if (! $github_app) {
+            throw new \Exception('GitHub App not found.');
+        }
+
         $this->repositories = collect();
         $this->page = 1;
-        $this->selected_github_app_id = $github_app_id;
-        $this->github_app = GithubApp::where('id', $github_app_id)->first();
+        $this->selected_github_app_id = $github_app->id;
+        $this->github_app = $github_app;
         $this->token = generateGithubInstallationToken($this->github_app);
         $repositories = loadRepositoryByPage($this->github_app, $this->token, $this->page);
         $this->total_repositories_count = $repositories['total_count'];
