@@ -7,6 +7,7 @@ use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Import extends Component
@@ -123,6 +124,7 @@ class Import extends Component
 
     public Server $server;
 
+    #[Locked]
     public string $container;
 
     public array $importCommands = [];
@@ -289,6 +291,8 @@ EOD;
         try {
             $this->importRunning = true;
             $this->importCommands = [];
+            $container = $this->databaseContainerName();
+            $escapedContainer = escapeshellarg($container);
             $backupFileName = "upload/{$this->resource->uuid}/restore";
 
             // Check if an uploaded file exists first (takes priority over custom location)
@@ -297,7 +301,7 @@ EOD;
                 $tmpPath = '/tmp/'.basename($backupFileName).'_'.$this->resource->uuid;
                 instant_scp($path, $tmpPath, $this->server);
                 Storage::delete($backupFileName);
-                $this->importCommands[] = "docker cp {$tmpPath} {$this->container}:{$tmpPath}";
+                $this->importCommands[] = 'docker cp '.escapeshellarg($tmpPath).' '.escapeshellarg("{$container}:{$tmpPath}");
             } elseif (filled($this->customLocation)) {
                 // Validate the custom location to prevent command injection
                 if (! $this->validateServerPath($this->customLocation)) {
@@ -307,7 +311,7 @@ EOD;
                 }
                 $tmpPath = '/tmp/restore_'.$this->resource->uuid;
                 $escapedCustomLocation = escapeshellarg($this->customLocation);
-                $this->importCommands[] = "docker cp {$escapedCustomLocation} {$this->container}:{$tmpPath}";
+                $this->importCommands[] = "docker cp {$escapedCustomLocation} ".escapeshellarg("{$container}:{$tmpPath}");
             } else {
                 $this->dispatch('error', 'The file does not exist or has been deleted.');
 
@@ -322,16 +326,16 @@ EOD;
             $restoreCommandBase64 = base64_encode($restoreCommand);
             $this->importCommands[] = "echo \"{$restoreCommandBase64}\" | base64 -d > {$scriptPath}";
             $this->importCommands[] = "chmod +x {$scriptPath}";
-            $this->importCommands[] = "docker cp {$scriptPath} {$this->container}:{$scriptPath}";
+            $this->importCommands[] = 'docker cp '.escapeshellarg($scriptPath).' '.escapeshellarg("{$container}:{$scriptPath}");
 
-            $this->importCommands[] = "docker exec {$this->container} sh -c '{$scriptPath}'";
-            $this->importCommands[] = "docker exec {$this->container} sh -c 'echo \"Import finished with exit code $?\"'";
+            $this->importCommands[] = "docker exec {$escapedContainer} sh -c ".escapeshellarg($scriptPath);
+            $this->importCommands[] = "docker exec {$escapedContainer} sh -c 'echo \"Import finished with exit code $?\"'";
 
             if (! empty($this->importCommands)) {
                 $activity = remote_process($this->importCommands, $this->server, ignore_errors: true, callEventOnFinish: 'RestoreJobFinished', callEventData: [
                     'scriptPath' => $scriptPath,
                     'tmpPath' => $tmpPath,
-                    'container' => $this->container,
+                    'container' => $container,
                     'serverId' => $this->server->id,
                 ]);
 
@@ -501,6 +505,8 @@ EOD;
             $serverTmpPath = "/tmp/s3-restore-{$this->resource->uuid}-".basename($cleanPath);
             $containerTmpPath = "/tmp/restore_{$this->resource->uuid}-".basename($cleanPath);
             $scriptPath = "/tmp/restore_{$this->resource->uuid}.sh";
+            $container = $this->databaseContainerName();
+            $escapedContainer = escapeshellarg($container);
 
             // Prepare all commands in sequence
             $commands = [];
@@ -508,7 +514,7 @@ EOD;
             // 1. Clean up any existing helper container and temp files from previous runs
             $commands[] = "docker rm -f {$containerName} 2>/dev/null || true";
             $commands[] = "rm -f {$serverTmpPath} 2>/dev/null || true";
-            $commands[] = "docker exec {$this->container} rm -f {$containerTmpPath} {$scriptPath} 2>/dev/null || true";
+            $commands[] = "docker exec {$escapedContainer} rm -f {$containerTmpPath} {$scriptPath} 2>/dev/null || true";
 
             // 2. Start helper container on the database network
             $commands[] = "docker run -d --network {$destinationNetwork} --name {$containerName} {$fullImageName} sleep 3600";
@@ -531,7 +537,7 @@ EOD;
 
             // 6. Copy from helper to server, then immediately to database container
             $commands[] = "docker cp {$containerName}:{$helperTmpPath} {$serverTmpPath}";
-            $commands[] = "docker cp {$serverTmpPath} {$this->container}:{$containerTmpPath}";
+            $commands[] = "docker cp {$serverTmpPath} ".escapeshellarg("{$container}:{$containerTmpPath}");
 
             // 7. Cleanup helper container and server temp file immediately (no longer needed)
             $commands[] = "docker rm -f {$containerName} 2>/dev/null || true";
@@ -543,11 +549,11 @@ EOD;
             $restoreCommandBase64 = base64_encode($restoreCommand);
             $commands[] = "echo \"{$restoreCommandBase64}\" | base64 -d > {$scriptPath}";
             $commands[] = "chmod +x {$scriptPath}";
-            $commands[] = "docker cp {$scriptPath} {$this->container}:{$scriptPath}";
+            $commands[] = "docker cp {$scriptPath} ".escapeshellarg("{$container}:{$scriptPath}");
 
             // 9. Execute restore and cleanup temp files immediately after completion
-            $commands[] = "docker exec {$this->container} sh -c '{$scriptPath} && rm -f {$containerTmpPath} {$scriptPath}'";
-            $commands[] = "docker exec {$this->container} sh -c 'echo \"Import finished with exit code $?\"'";
+            $commands[] = "docker exec {$escapedContainer} sh -c '{$scriptPath} && rm -f {$containerTmpPath} {$scriptPath}'";
+            $commands[] = "docker exec {$escapedContainer} sh -c 'echo \"Import finished with exit code $?\"'";
 
             // Execute all commands with cleanup event (as safety net for edge cases)
             $activity = remote_process($commands, $this->server, ignore_errors: true, callEventOnFinish: 'S3RestoreJobFinished', callEventData: [
@@ -555,7 +561,7 @@ EOD;
                 'serverTmpPath' => $serverTmpPath,
                 'scriptPath' => $scriptPath,
                 'containerTmpPath' => $containerTmpPath,
-                'container' => $this->container,
+                'container' => $container,
                 'serverId' => $this->server->id,
             ]);
 
@@ -571,6 +577,15 @@ EOD;
 
             return handleError($e, $this);
         }
+    }
+
+    /**
+     * Standalone database containers are named after the database uuid. Always derive the
+     * name from the team-scoped resource, never from client-supplied component state.
+     */
+    private function databaseContainerName(): string
+    {
+        return (string) $this->resource->uuid;
     }
 
     public function buildRestoreCommand(string $tmpPath): string
