@@ -43,7 +43,8 @@ class ScheduledDatabaseBackup extends BaseModel
 
     public function s3()
     {
-        return $this->belongsTo(S3Storage::class, 's3_storage_id');
+        // Only resolve storage owned by the backup's team, so a foreign s3_storage_id never yields another team's credentials.
+        return $this->belongsTo(S3Storage::class, 's3_storage_id')->where('team_id', $this->team_id);
     }
 
     public function get_last_days_backup_status($days = 7)

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Database;
 
+use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -55,11 +56,23 @@ class CreateScheduledBackup extends Component
                 return;
             }
 
+            $s3StorageId = null;
+            if (! is_null($this->s3StorageId)) {
+                $s3StorageId = S3Storage::where('team_id', currentTeam()->id)
+                    ->whereKey($this->s3StorageId)
+                    ->value('id');
+                if (is_null($s3StorageId) && $this->saveToS3) {
+                    $this->dispatch('error', 'Selected S3 storage was not found.');
+
+                    return;
+                }
+            }
+
             $payload = [
                 'enabled' => true,
                 'frequency' => $this->frequency,
                 'save_s3' => $this->saveToS3,
-                's3_storage_id' => $this->s3StorageId,
+                's3_storage_id' => $s3StorageId,
                 'database_id' => $this->database->id,
                 'database_type' => $this->database->getMorphClass(),
                 'team_id' => currentTeam()->id,

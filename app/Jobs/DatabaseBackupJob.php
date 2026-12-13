@@ -94,12 +94,11 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             if (data_get($this->backup, 'database_type') === \App\Models\ServiceDatabase::class) {
                 $this->database = data_get($this->backup, 'database');
                 $this->server = $this->database->service->server;
-                $this->s3 = $this->backup->s3;
             } else {
                 $this->database = data_get($this->backup, 'database');
                 $this->server = $this->database->destination->server;
-                $this->s3 = $this->backup->s3;
             }
+            $this->s3 = $this->resolveTeamS3Storage();
             if (is_null($this->server)) {
                 throw new \Exception('Server not found?!');
             }
@@ -615,6 +614,16 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
     private function calculate_size()
     {
         return instant_remote_process(["du -b $this->backup_location | cut -f1"], $this->server, false, false, null, disableMultiplexing: true);
+    }
+
+    private function resolveTeamS3Storage(): ?S3Storage
+    {
+        $storageId = $this->backup->s3_storage_id;
+        if (is_null($storageId)) {
+            return null;
+        }
+
+        return S3Storage::where('team_id', $this->team->id)->whereKey($storageId)->first();
     }
 
     private function upload_to_s3(): void
