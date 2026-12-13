@@ -147,6 +147,36 @@ function validateShellSafePath(string $input, string $context = 'path'): string
     return $input;
 }
 
+/**
+ * Check that a database init script filename is a single plain basename.
+ *
+ * Init script filenames are joined onto a directory path and used in remote
+ * shell commands, so they must not contain slashes, whitespace, quotes or any
+ * other shell metacharacter, and must not start with a dot or a dash.
+ */
+function isValidInitScriptFilename(mixed $filename): bool
+{
+    if (! is_string($filename) || strlen($filename) > 255) {
+        return false;
+    }
+
+    return preg_match('/\A[A-Za-z0-9_][A-Za-z0-9._-]*\z/', $filename) === 1;
+}
+
+/**
+ * @throws \Exception If the filename is not a single plain basename
+ */
+function validateInitScriptFilename(mixed $filename): string
+{
+    if (! isValidInitScriptFilename($filename)) {
+        throw new \Exception(
+            'Invalid init script filename: only letters, numbers, dots (.), dashes (-) and underscores (_) are allowed, and it must start with a letter, number or underscore.'
+        );
+    }
+
+    return $filename;
+}
+
 function generate_readme_file(string $name, string $updated_at): string
 {
     $name = sanitize_string($name);

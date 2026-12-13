@@ -301,12 +301,20 @@ class StartPostgresql
             return;
         }
 
+        $init_scripts = [];
         foreach ($this->database->init_scripts as $init_script) {
-            $filename = data_get($init_script, 'filename');
-            $content = data_get($init_script, 'content');
-            $content_base64 = base64_encode($content);
-            $this->commands[] = "echo '{$content_base64}' | base64 -d | tee $this->configuration_dir/docker-entrypoint-initdb.d/{$filename} > /dev/null";
-            $this->init_scripts[] = "$this->configuration_dir/docker-entrypoint-initdb.d/{$filename}";
+            $filename = validateInitScriptFilename(data_get($init_script, 'filename'));
+            $content = (string) data_get($init_script, 'content');
+            $init_scripts[] = [
+                'path' => "$this->configuration_dir/docker-entrypoint-initdb.d/{$filename}",
+                'content_base64' => base64_encode($content),
+            ];
+        }
+
+        foreach ($init_scripts as $init_script) {
+            $escaped_path = escapeshellarg($init_script['path']);
+            $this->commands[] = "echo '{$init_script['content_base64']}' | base64 -d | tee {$escaped_path} > /dev/null";
+            $this->init_scripts[] = $init_script['path'];
         }
     }
 

@@ -163,6 +163,7 @@ class General extends Component
     {
         if ($toModel) {
             $this->validate();
+            $this->validateInitScripts();
             $this->database->name = $this->name;
             $this->database->description = $this->description;
             $this->database->postgres_user = $this->postgresUser;
@@ -204,6 +205,20 @@ class General extends Component
             $this->sslMode = $this->database->ssl_mode;
             $this->db_url = $this->database->internal_db_url;
             $this->db_url_public = $this->database->external_db_url;
+        }
+    }
+
+    private function validateInitScripts(): void
+    {
+        if (blank($this->initScripts)) {
+            return;
+        }
+
+        foreach ($this->initScripts as $script) {
+            if (! is_array($script)) {
+                throw new Exception('Invalid init script.');
+            }
+            validateInitScriptFilename(data_get($script, 'filename'));
         }
     }
 
@@ -313,6 +328,12 @@ class General extends Component
     {
         $this->authorize('update', $this->database);
 
+        if (! is_array($script) || ! isValidInitScriptFilename(data_get($script, 'filename'))) {
+            $this->dispatch('error', 'Invalid init script filename: only letters, numbers, dots (.), dashes (-) and underscores (_) are allowed, and it must start with a letter, number or underscore.');
+
+            return;
+        }
+
         $initScripts = collect($this->initScripts ?? []);
 
         $existingScript = $initScripts->firstWhere('filename', $script['filename']);
@@ -327,10 +348,10 @@ class General extends Component
         $container_name = $this->database->uuid;
         $configuration_dir = database_configuration_dir().'/'.$container_name;
 
-        if ($oldScript && $oldScript['filename'] !== $script['filename']) {
+        // A stored filename that is not a plain basename is never passed to the shell;
+        // the next database start clears the init-script directory anyway.
+        if ($oldScript && $oldScript['filename'] !== $script['filename'] && isValidInitScriptFilename($oldScript['filename'])) {
             try {
-                // Validate and escape filename to prevent command injection
-                validateShellSafePath($oldScript['filename'], 'init script filename');
                 $old_file_path = "$configuration_dir/docker-entrypoint-initdb.d/{$oldScript['filename']}";
                 $escapedOldPath = escapeshellarg($old_file_path);
                 $delete_command = "rm -f {$escapedOldPath}";
@@ -360,7 +381,11 @@ class General extends Component
             })
             ->all();
 
-        $this->syncData(true);
+        try {
+            $this->syncData(true);
+        } catch (Exception $e) {
+            return handleError($e, $this);
+        }
         $this->dispatch('success', 'Init script saved and updated.');
     }
 
@@ -374,18 +399,18 @@ class General extends Component
             $container_name = $this->database->uuid;
             $configuration_dir = database_configuration_dir().'/'.$container_name;
 
-            try {
-                // Validate and escape filename to prevent command injection
-                validateShellSafePath($script['filename'], 'init script filename');
-                $file_path = "$configuration_dir/docker-entrypoint-initdb.d/{$script['filename']}";
-                $escapedPath = escapeshellarg($file_path);
+            if (isValidInitScriptFilename($script['filename'])) {
+                try {
+                    $file_path = "$configuration_dir/docker-entrypoint-initdb.d/{$script['filename']}";
+                    $escapedPath = escapeshellarg($file_path);
 
-                $command = "rm -f {$escapedPath}";
-                instant_remote_process([$command], $this->server);
-            } catch (Exception $e) {
-                $this->dispatch('error', $e->getMessage());
+                    $command = "rm -f {$escapedPath}";
+                    instant_remote_process([$command], $this->server);
+                } catch (Exception $e) {
+                    $this->dispatch('error', $e->getMessage());
 
-                return;
+                    return;
+                }
             }
 
             $updatedScripts = $collection->filter(fn ($s) => $s['filename'] !== $script['filename'])
@@ -398,7 +423,11 @@ class General extends Component
                 ->all();
 
             $this->initScripts = $updatedScripts;
-            $this->syncData(true);
+            try {
+                $this->syncData(true);
+            } catch (Exception $e) {
+                return handleError($e, $this);
+            }
             $this->dispatch('refresh')->self();
             $this->dispatch('success', 'Init script deleted from the database and the server.');
         }
@@ -414,8 +443,7 @@ class General extends Component
         ]);
 
         try {
-            // Validate filename to prevent command injection
-            validateShellSafePath($this->new_filename, 'init script filename');
+            validateInitScriptFilename($this->new_filename);
         } catch (Exception $e) {
             $this->dispatch('error', $e->getMessage());
 
@@ -438,7 +466,11 @@ class General extends Component
                 'content' => $this->new_content,
             ],
         ]);
-        $this->syncData(true);
+        try {
+            $this->syncData(true);
+        } catch (Exception $e) {
+            return handleError($e, $this);
+        }
         $this->dispatch('success', 'Init script added.');
         $this->new_content = '';
         $this->new_filename = '';
