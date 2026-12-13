@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -66,13 +67,13 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         });
 
         static::deleting(function ($team) {
-            $keys = $team->privateKeys;
-            foreach ($keys as $key) {
-                $key->delete();
-            }
-            $sources = $team->sources();
+            $sources = $team->ownedSources();
             foreach ($sources as $source) {
                 $source->delete();
+            }
+            $keys = $team->privateKeys()->get();
+            foreach ($keys as $key) {
+                $key->delete();
             }
             $tags = Tag::whereTeamId($team->id)->get();
             foreach ($tags as $tag) {
@@ -266,6 +267,11 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         return $this->hasMany(CloudProviderToken::class);
     }
 
+    public function delete()
+    {
+        return DB::transaction(fn () => parent::delete());
+    }
+
     public function sources()
     {
         $sources = collect([]);
@@ -284,6 +290,18 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         })->get();
 
         return $sources->merge($github_apps)->merge($gitlab_apps);
+    }
+
+    /**
+     * Sources whose team_id is this team. Unlike sources(), this excludes
+     * system-wide apps owned by other teams, so it is safe for destructive cleanup.
+     */
+    public function ownedSources()
+    {
+        $github_apps = GithubApp::where('team_id', $this->id)->where('is_public', false)->get();
+        $gitlab_apps = GitlabApp::where('team_id', $this->id)->where('is_public', false)->get();
+
+        return collect([])->merge($github_apps)->merge($gitlab_apps);
     }
 
     public function s3s()
