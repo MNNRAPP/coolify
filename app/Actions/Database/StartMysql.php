@@ -215,7 +215,8 @@ class StartMysql
         $this->commands[] = "docker compose -f $this->configuration_dir/docker-compose.yml up -d";
 
         if ($this->database->enable_ssl) {
-            $this->commands[] = executeInDocker($this->database->uuid, "chown {$this->database->mysql_user}:{$this->database->mysql_user} /etc/mysql/certs/server.crt /etc/mysql/certs/server.key");
+            $owner = escapeshellarg("{$this->database->mysql_user}:{$this->database->mysql_user}");
+            $this->commands[] = "docker exec {$this->database->uuid} chown {$owner} /etc/mysql/certs/server.crt /etc/mysql/certs/server.key";
         }
 
         $this->commands[] = "echo 'Database started.'";
