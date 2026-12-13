@@ -94,6 +94,11 @@ return [
         'dev_webhook' => env('SERVEO_URL'),
     ],
 
+    's3' => [
+        // Comma-separated hosts that S3 storage may use even though they resolve to internal addresses.
+        'allowed_internal_hosts' => env('S3_ALLOWED_INTERNAL_HOSTS', ''),
+    ],
+
     'bunny' => [
         'storage_api_key' => env('BUNNY_STORAGE_API_KEY'),
         'api_key' => env('BUNNY_API_KEY'),

@@ -13,7 +13,6 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Visus\Cuid2\Cuid2;
 
 function create_standalone_postgresql($environmentId, $destinationUuid, ?array $otherData = null, string $databaseImage = 'postgres:16-alpine'): StandalonePostgresql
@@ -209,16 +208,7 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
         $filenames = [$filenames];
     }
 
-    $disk = Storage::build([
-        'driver' => 's3',
-        'key' => $s3->key,
-        'secret' => $s3->secret,
-        'region' => $s3->region,
-        'bucket' => $s3->bucket,
-        'endpoint' => $s3->endpoint,
-        'use_path_style_endpoint' => true,
-        'aws_url' => $s3->awsUrl(),
-    ]);
+    $disk = $s3->disk(['aws_url' => $s3->awsUrl()]);
 
     $disk->delete($filenames);
 }
