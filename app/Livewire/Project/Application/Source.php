@@ -3,6 +3,8 @@
 namespace App\Livewire\Project\Application;
 
 use App\Models\Application;
+use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\PrivateKey;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -134,13 +136,16 @@ class Source extends Component
 
         try {
             $this->authorize('update', $this->application);
+
+            $source = $this->resolveTeamSource($sourceId, $sourceType);
+
             $this->application->update([
-                'source_id' => $sourceId,
-                'source_type' => $sourceType,
+                'source_id' => $source->id,
+                'source_type' => $source->getMorphClass(),
             ]);
 
             ['repository' => $customRepository] = $this->application->customRepository();
-            $repository = githubApi($this->application->source, "repos/{$customRepository}");
+            $repository = githubApi($source, "repos/{$customRepository}");
             $data = data_get($repository, 'data');
             $repository_project_id = data_get($data, 'id');
             if (isset($repository_project_id)) {
@@ -156,5 +161,28 @@ class Source extends Component
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
+    }
+
+    private function resolveTeamSource($sourceId, $sourceType): GithubApp|GitlabApp
+    {
+        $sourceClass = match ($sourceType) {
+            GithubApp::class => GithubApp::class,
+            GitlabApp::class => GitlabApp::class,
+            default => throw new \Exception('Invalid source type.'),
+        };
+
+        if (! is_numeric($sourceId)) {
+            throw new \Exception('Source not found.');
+        }
+
+        $source = currentTeam()->sources()->first(
+            fn ($source) => $source instanceof $sourceClass && (int) $source->id === (int) $sourceId
+        );
+
+        if (! $source) {
+            throw new \Exception('Source not found.');
+        }
+
+        return $source;
     }
 }
