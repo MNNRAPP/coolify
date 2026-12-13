@@ -94,11 +94,7 @@ class GithubPrivateRepositoryDeployKey extends Component
         }
         $this->parameters = get_route_parameters();
         $this->query = request()->query();
-        if (isDev()) {
-            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->get();
-        } else {
-            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->where('id', '!=', 0)->get();
-        }
+        $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->where('id', '!=', 0)->get();
     }
 
     public function updatedBuildPack()
@@ -147,6 +143,12 @@ class GithubPrivateRepositoryDeployKey extends Component
             }
             $destination_class = $destination->getMorphClass();
 
+            // Id 0 is the instance host key and must never be used as a deploy key.
+            $privateKey = PrivateKey::ownedByCurrentTeam()->where('id', '!=', 0)->find($this->private_key_id);
+            if (! $privateKey) {
+                throw new \Exception('Private key not found.');
+            }
+
             $this->get_git_source();
 
             // Note: git_repository has already been validated and transformed in get_git_source()
@@ -165,7 +167,7 @@ class GithubPrivateRepositoryDeployKey extends Component
                     'environment_id' => $environment->id,
                     'destination_id' => $destination->id,
                     'destination_type' => $destination_class,
-                    'private_key_id' => $this->private_key_id,
+                    'private_key_id' => $privateKey->id,
                 ];
             } else {
                 $application_init = [
@@ -178,7 +180,7 @@ class GithubPrivateRepositoryDeployKey extends Component
                     'environment_id' => $environment->id,
                     'destination_id' => $destination->id,
                     'destination_type' => $destination_class,
-                    'private_key_id' => $this->private_key_id,
+                    'private_key_id' => $privateKey->id,
                     'source_id' => $this->git_source->id,
                     'source_type' => $this->git_source->getMorphClass(),
                 ];
