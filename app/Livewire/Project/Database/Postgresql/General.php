@@ -163,6 +163,9 @@ class General extends Component
     {
         if ($toModel) {
             $this->validate();
+            foreach ($this->initScripts ?? [] as $initScript) {
+                validateInitScriptFilename(data_get($initScript, 'filename'));
+            }
             $this->database->name = $this->name;
             $this->database->description = $this->description;
             $this->database->postgres_user = $this->postgresUser;
@@ -313,6 +316,14 @@ class General extends Component
     {
         $this->authorize('update', $this->database);
 
+        try {
+            validateInitScriptFilename(data_get($script, 'filename'));
+        } catch (Exception $e) {
+            $this->dispatch('error', $e->getMessage());
+
+            return;
+        }
+
         $initScripts = collect($this->initScripts ?? []);
 
         $existingScript = $initScripts->firstWhere('filename', $script['filename']);
@@ -415,7 +426,7 @@ class General extends Component
 
         try {
             // Validate filename to prevent command injection
-            validateShellSafePath($this->new_filename, 'init script filename');
+            validateInitScriptFilename($this->new_filename);
         } catch (Exception $e) {
             $this->dispatch('error', $e->getMessage());
 
