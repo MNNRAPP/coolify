@@ -147,6 +147,30 @@ function validateShellSafePath(string $input, string $context = 'path'): string
     return $input;
 }
 
+/**
+ * Validate a database init script filename before it is used in a remote shell command.
+ *
+ * The file is written directly into the docker-entrypoint-initdb.d directory and mounted
+ * by basename, so path separators and dot segments are never valid.
+ *
+ * @throws \Exception If the filename is empty, contains shell metacharacters, or is not a plain file name
+ */
+function validateInitScriptFilename(mixed $filename): string
+{
+    if (! is_string($filename) || trim($filename) === '') {
+        throw new \Exception('Invalid init script filename: filename is required.');
+    }
+
+    validateShellSafePath($filename, 'init script filename');
+
+    if (str_contains($filename, '/') || str_contains($filename, '\\') || str_contains($filename, "\0")
+        || $filename === '.' || $filename === '..') {
+        throw new \Exception('Invalid init script filename: must be a plain file name without path separators.');
+    }
+
+    return $filename;
+}
+
 function generate_readme_file(string $name, string $updated_at): string
 {
     $name = sanitize_string($name);
