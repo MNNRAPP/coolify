@@ -8,11 +8,16 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
+use App\Rules\ValidGitRevision;
 use Spatie\Url\Url;
 use Visus\Cuid2\Cuid2;
 
 function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, string $commit = 'HEAD', bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false)
 {
+    if (! ValidGitRevision::isValid($commit)) {
+        throw new \RuntimeException('Invalid commit. Only commit SHAs, HEAD, or tags containing letters, numbers, dots, underscores, hyphens, and forward slashes are allowed.');
+    }
+
     $application_id = $application->id;
     $deployment_link = Url::fromString($application->link()."/deployment/{$deployment_uuid}");
     $deployment_url = $deployment_link->getPath();
