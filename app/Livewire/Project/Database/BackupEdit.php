@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Database;
 
+use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -103,7 +104,7 @@ class BackupEdit extends Component
             $this->backup->database_backup_retention_max_storage_s3 = $this->databaseBackupRetentionMaxStorageS3;
             $this->backup->save_s3 = $this->saveS3;
             $this->backup->disable_local_backup = $this->disableLocalBackup;
-            $this->backup->s3_storage_id = $this->s3StorageId;
+            $this->backup->s3_storage_id = $this->resolveOwnedS3StorageId($this->s3StorageId);
 
             // Validate databases_to_backup to prevent command injection
             if (filled($this->databasesToBackup)) {
@@ -211,6 +212,28 @@ class BackupEdit extends Component
         } catch (\Throwable $e) {
             $this->dispatch('error', $e->getMessage());
         }
+    }
+
+    private function resolveOwnedS3StorageId(?int $storageId): ?int
+    {
+        if (is_null($storageId)) {
+            return null;
+        }
+
+        $storage = S3Storage::where('team_id', $this->backup->team_id)
+            ->where('team_id', currentTeam()->id)
+            ->whereKey($storageId)
+            ->first();
+
+        if (! $storage) {
+            if ($this->saveS3) {
+                throw new \Exception('Selected S3 storage was not found.');
+            }
+
+            return null;
+        }
+
+        return $storage->id;
     }
 
     private function customValidate()
