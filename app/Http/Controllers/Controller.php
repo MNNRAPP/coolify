@@ -110,10 +110,7 @@ class Controller extends BaseController
 
     public function acceptInvitation()
     {
-        $resetPassword = request()->query('reset-password');
-        $invitationUuid = request()->route('uuid');
-
-        $invitation = TeamInvitation::whereUuid($invitationUuid)->firstOrFail();
+        $invitation = TeamInvitation::whereUuid(request()->route('uuid'))->firstOrFail();
         $user = User::whereEmail($invitation->email)->firstOrFail();
 
         if (Auth::id() !== $user->id) {
@@ -122,12 +119,6 @@ class Controller extends BaseController
         $invitationValid = $invitation->isValid();
 
         if ($invitationValid) {
-            if ($resetPassword) {
-                $user->update([
-                    'password' => Hash::make($invitationUuid),
-                    'force_password_reset' => true,
-                ]);
-            }
             if ($user->teams()->where('team_id', $invitation->team->id)->exists()) {
                 $invitation->delete();
 
