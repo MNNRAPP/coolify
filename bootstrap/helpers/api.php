@@ -3,6 +3,7 @@
 use App\Enums\BuildPackTypes;
 use App\Enums\RedirectTypes;
 use App\Enums\StaticImageTypes;
+use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -90,7 +91,7 @@ function sharedDataApplications()
         'domains' => 'string',
         'redirect' => Rule::enum(RedirectTypes::class),
         'git_commit_sha' => 'string',
-        'docker_registry_image_name' => 'string|nullable',
+        'docker_registry_image_name' => ['string', 'nullable', 'max:255', 'regex:'.ValidationPatterns::DOCKER_IMAGE_NAME_PATTERN],
         'docker_registry_image_tag' => 'string|nullable',
         'install_command' => 'string|nullable',
         'build_command' => 'string|nullable',

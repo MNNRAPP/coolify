@@ -196,7 +196,7 @@ class General extends Component
             'portsMappings' => 'nullable',
             'customNetworkAliases' => 'nullable',
             'dockerfile' => 'nullable',
-            'dockerRegistryImageName' => 'nullable',
+            'dockerRegistryImageName' => ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_IMAGE_NAME_PATTERN],
             'dockerRegistryImageTag' => 'nullable',
             'dockerfileLocation' => 'nullable',
             'dockerComposeLocation' => 'nullable',
@@ -867,7 +867,7 @@ class General extends Component
             }
             if ($this->buildPack === 'dockerimage') {
                 $this->validate([
-                    'dockerRegistryImageName' => 'required',
+                    'dockerRegistryImageName' => ['required', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_IMAGE_NAME_PATTERN],
                 ]);
             }
 
