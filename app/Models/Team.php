@@ -60,7 +60,13 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         });
 
         static::saving(function ($team) {
-            if (auth()->user()?->isMember()) {
+            $user = auth()->user();
+            if (! $user) {
+                return;
+            }
+            $membership = $team->exists ? $user->teams()->where('teams.id', $team->id)->first() : null;
+            $role = $membership ? $membership->pivot->role : $user->role();
+            if ($role === 'member') {
                 throw new \Exception('You are not allowed to update this team.');
             }
         });

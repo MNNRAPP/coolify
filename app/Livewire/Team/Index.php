@@ -8,6 +8,7 @@ use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Index extends Component
@@ -16,6 +17,7 @@ class Index extends Component
 
     public $invitations = [];
 
+    #[Locked]
     public Team $team;
 
     // Explicit properties
@@ -81,10 +83,18 @@ class Index extends Component
         return view('livewire.team.index');
     }
 
+    private function ensureTeamIsCurrent(): void
+    {
+        if ($this->team->id !== currentTeam()->id) {
+            throw new \Exception('The selected team has changed. Please reload the page.');
+        }
+    }
+
     public function submit()
     {
         $this->validate();
         try {
+            $this->ensureTeamIsCurrent();
             $this->authorize('update', $this->team);
             $this->syncData(true);
             $this->team->save();
