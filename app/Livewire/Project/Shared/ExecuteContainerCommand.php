@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Models\Application;
+use App\Models\Environment;
 use App\Models\Server;
-use App\Models\Service;
+use App\Models\Team;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -36,42 +36,64 @@ class ExecuteContainerCommand extends Component
         $this->parameters = get_route_parameters();
         $this->containers = collect();
         $this->servers = collect();
+        $team = currentTeam();
+        if (! $team) {
+            abort(404);
+        }
         if (data_get($this->parameters, 'application_uuid')) {
             $this->type = 'application';
-            $this->resource = Application::where('uuid', $this->parameters['application_uuid'])->firstOrFail();
-            if ($this->resource->destination->server->isFunctional()) {
-                $this->servers = $this->servers->push($this->resource->destination->server);
-            }
+            $this->resource = $this->teamEnvironment($team)
+                ->applications()
+                ->where('uuid', $this->parameters['application_uuid'])
+                ->firstOrFail();
+            $this->pushTeamServer($this->resource->destination?->server, $team->id);
             foreach ($this->resource->additional_servers as $server) {
-                if ($server->isFunctional()) {
-                    $this->servers = $this->servers->push($server);
-                }
+                $this->pushTeamServer($server, $team->id);
             }
             $this->loadContainers();
         } elseif (data_get($this->parameters, 'database_uuid')) {
             $this->type = 'database';
-            $resource = getResourceByUuid($this->parameters['database_uuid'], data_get(auth()->user()->currentTeam(), 'id'));
+            $resource = getResourceByUuid($this->parameters['database_uuid'], $team->id);
             if (is_null($resource)) {
                 abort(404);
             }
             $this->resource = $resource;
-            if ($this->resource->destination->server->isFunctional()) {
-                $this->servers = $this->servers->push($this->resource->destination->server);
-            }
+            $this->pushTeamServer($this->resource->destination?->server, $team->id);
             $this->loadContainers();
         } elseif (data_get($this->parameters, 'service_uuid')) {
             $this->type = 'service';
-            $this->resource = Service::where('uuid', $this->parameters['service_uuid'])->firstOrFail();
-            if ($this->resource->server->isFunctional()) {
-                $this->servers = $this->servers->push($this->resource->server);
-            }
+            $this->resource = $this->teamEnvironment($team)
+                ->services()
+                ->where('uuid', $this->parameters['service_uuid'])
+                ->firstOrFail();
+            $this->pushTeamServer($this->resource->server, $team->id);
             $this->loadContainers();
         } elseif (data_get($this->parameters, 'server_uuid')) {
             $this->type = 'server';
-            $this->resource = Server::where('uuid', $this->parameters['server_uuid'])->firstOrFail();
+            $this->resource = Server::whereTeamId($team->id)
+                ->where('uuid', $this->parameters['server_uuid'])
+                ->firstOrFail();
             $this->servers = $this->servers->push($this->resource);
         }
         $this->servers = $this->servers->sortByDesc(fn ($server) => $server->isTerminalEnabled());
+    }
+
+    private function teamEnvironment(Team $team): Environment
+    {
+        $project = $team->projects()
+            ->where('uuid', data_get($this->parameters, 'project_uuid'))
+            ->firstOrFail();
+
+        return $project->environments()
+            ->where('uuid', data_get($this->parameters, 'environment_uuid'))
+            ->firstOrFail();
+    }
+
+    private function pushTeamServer(?Server $server, int $teamId): void
+    {
+        if ($server && (int) $server->team_id === (int) $teamId && $server->isFunctional()) {
+            $this->servers = $this->servers->push($server);
+        }
     }
 
     public function loadContainers()
@@ -152,6 +174,9 @@ class ExecuteContainerCommand extends Component
     {
         try {
             $server = $this->servers->first();
+            if (! $server instanceof Server || (int) $server->team_id !== (int) currentTeam()?->id) {
+                throw new \RuntimeException('Server not found.');
+            }
             if ($server->isForceDisabled()) {
                 throw new \RuntimeException('Server is disabled.');
             }
@@ -195,6 +220,10 @@ class ExecuteContainerCommand extends Component
             $server = data_get($container, 'server');
             if (! $server || ! $server instanceof Server) {
                 throw new \RuntimeException('Invalid server configuration.');
+            }
+
+            if ((int) $server->team_id !== (int) currentTeam()?->id) {
+                throw new \RuntimeException('Server ownership verification failed.');
             }
 
             if ($server->isForceDisabled()) {
