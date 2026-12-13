@@ -373,7 +373,9 @@
                     </li>
                 @endif
                 @if (!isSubscribed() && isCloud() && auth()->user()->teams()->get()->count() > 1)
-                    <livewire:navbar-delete-team />
+                    @can('delete', currentTeam())
+                        <livewire:navbar-delete-team />
+                    @endcan
                 @endif
                 <li>
                     <x-modal-input title="How can we help?">
