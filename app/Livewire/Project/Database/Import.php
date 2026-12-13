@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Database;
 
 use App\Models\S3Storage;
 use App\Models\Server;
+use App\Support\S3EndpointGuard;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -415,16 +416,7 @@ EOD;
             // Test connection
             $s3Storage->testConnection();
 
-            // Build S3 disk configuration
-            $disk = Storage::build([
-                'driver' => 's3',
-                'region' => $s3Storage->region,
-                'key' => $s3Storage->key,
-                'secret' => $s3Storage->secret,
-                'bucket' => $s3Storage->bucket,
-                'endpoint' => $s3Storage->endpoint,
-                'use_path_style_endpoint' => true,
-            ]);
+            $disk = $s3Storage->disk();
 
             // Check if file exists
             if (! $disk->exists($cleanPath)) {
@@ -468,7 +460,7 @@ EOD;
             $key = $s3Storage->key;
             $secret = $s3Storage->secret;
             $bucket = $s3Storage->bucket;
-            $endpoint = $s3Storage->endpoint;
+            $endpoint = S3EndpointGuard::prepare($s3Storage->endpoint)['endpoint'];
 
             // Validate bucket name to prevent command injection
             if (! $this->validateBucketName($bucket)) {

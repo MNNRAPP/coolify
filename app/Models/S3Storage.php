@@ -2,7 +2,11 @@
 
 namespace App\Models;
 
+use App\Exceptions\S3EndpointNotAllowedException;
+use App\Support\S3EndpointGuard;
 use App\Traits\HasSafeStringAttribute;
+use Aws\Exception\AwsException;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -107,20 +111,40 @@ class S3Storage extends BaseModel
         );
     }
 
+    /**
+     * Build the S3 disk for this storage. The endpoint is checked against internal
+     * addresses and the connection is pinned to the addresses that were checked.
+     *
+     * @throws S3EndpointNotAllowedException
+     */
+    public function disk(array $config = []): Filesystem
+    {
+        $endpoint = S3EndpointGuard::prepare($this['endpoint']);
+
+        return Storage::build(array_merge([
+            'driver' => 's3',
+            'region' => $this['region'],
+            'key' => $this['key'],
+            'secret' => $this['secret'],
+            'bucket' => $this['bucket'],
+            'use_path_style_endpoint' => true,
+        ], $config, [
+            'endpoint' => $endpoint['endpoint'],
+            'http' => $endpoint['http'],
+        ]));
+    }
+
     public function testConnection(bool $shouldSave = false)
     {
         try {
-            $disk = Storage::build([
-                'driver' => 's3',
-                'region' => $this['region'],
-                'key' => $this['key'],
-                'secret' => $this['secret'],
-                'bucket' => $this['bucket'],
-                'endpoint' => $this['endpoint'],
-                'use_path_style_endpoint' => true,
-            ]);
-            // Test the connection by listing files with ListObjectsV2 (S3)
-            $disk->files();
+            try {
+                // Test the connection by listing files with ListObjectsV2 (S3)
+                $this->disk()->files();
+            } catch (S3EndpointNotAllowedException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                throw new \RuntimeException(self::connectionErrorMessage($e), 0, $e);
+            }
 
             $this->unusable_email_sent = false;
             $this->is_usable = true;
@@ -150,5 +174,26 @@ class S3Storage extends BaseModel
                 $this->save();
             }
         }
+    }
+
+    /**
+     * The upstream response body must not reach the user, so only a validated
+     * S3 error code is kept from the underlying exception.
+     */
+    public static function connectionErrorMessage(\Throwable $e): string
+    {
+        $message = 'Could not connect to the S3 storage. Check the endpoint, bucket, region, and credentials.';
+
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof AwsException) {
+                $code = $current->getAwsErrorCode();
+                if (is_string($code) && preg_match('/^[A-Za-z0-9.]{1,64}$/', $code)) {
+                    return $message.' (S3 error code: '.$code.')';
+                }
+                break;
+            }
+        }
+
+        return $message;
     }
 }
