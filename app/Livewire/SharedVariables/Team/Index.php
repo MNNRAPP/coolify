@@ -5,12 +5,14 @@ namespace App\Livewire\SharedVariables\Team;
 use App\Models\Team;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Index extends Component
 {
     use AuthorizesRequests;
 
+    #[Locked]
     public Team $team;
 
     public string $view = 'normal';
@@ -22,6 +24,7 @@ class Index extends Component
     public function saveKey($data)
     {
         try {
+            $this->ensureTeamIsCurrent();
             $this->authorize('update', $this->team);
 
             $found = $this->team->environment_variables()->where('key', $data['key'])->first();
@@ -34,7 +37,7 @@ class Index extends Component
                 'is_multiline' => $data['is_multiline'],
                 'is_literal' => $data['is_literal'],
                 'type' => 'team',
-                'team_id' => currentTeam()->id,
+                'team_id' => $this->team->id,
             ]);
             $this->team->refresh();
             $this->getDevView();
@@ -78,6 +81,7 @@ class Index extends Component
     public function submit()
     {
         try {
+            $this->ensureTeamIsCurrent();
             $this->authorize('update', $this->team);
             $this->handleBulkSubmit();
             $this->getDevView();
@@ -146,7 +150,7 @@ class Index extends Component
                     'is_multiline' => false,
                     'is_literal' => false,
                     'type' => 'team',
-                    'team_id' => currentTeam()->id,
+                    'team_id' => $this->team->id,
                 ]);
                 $count++;
             }
@@ -164,5 +168,12 @@ class Index extends Component
     public function render()
     {
         return view('livewire.shared-variables.team.index');
+    }
+
+    private function ensureTeamIsCurrent(): void
+    {
+        if ($this->team->id !== currentTeam()->id) {
+            throw new \Exception('The selected team has changed. Please reload the page.');
+        }
     }
 }
