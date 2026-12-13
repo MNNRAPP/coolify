@@ -65,12 +65,14 @@ class Source extends Component
     public function syncData(bool $toModel = false)
     {
         if ($toModel) {
+            $this->authorize('update', $this->application);
             $this->validate();
+            $privateKey = is_null($this->privateKeyId) ? null : $this->findOwnedPrivateKey($this->privateKeyId);
             $this->application->update([
                 'git_repository' => $this->gitRepository,
                 'git_branch' => $this->gitBranch,
                 'git_commit_sha' => $this->gitCommitSha,
-                'private_key_id' => $this->privateKeyId,
+                'private_key_id' => $privateKey?->id,
             ]);
             // Refresh to get the trimmed values from the model
             $this->application->refresh();
@@ -82,6 +84,17 @@ class Source extends Component
             $this->privateKeyId = $this->application->private_key_id;
             $this->privateKeyName = data_get($this->application, 'private_key.name');
         }
+    }
+
+    private function findOwnedPrivateKey(int $privateKeyId): PrivateKey
+    {
+        // Id 0 is the instance host key and must never be used as a deploy key.
+        $privateKey = PrivateKey::ownedByCurrentTeam()->where('id', '!=', 0)->find($privateKeyId);
+        if (! $privateKey) {
+            throw new \Exception('Private key not found.');
+        }
+
+        return $privateKey;
     }
 
     private function getPrivateKeys()
@@ -110,6 +123,8 @@ class Source extends Component
             $this->privateKeyName = $this->application->private_key->name;
             $this->dispatch('success', 'Private key updated!');
         } catch (\Throwable $e) {
+            $this->privateKeyId = $this->application->private_key_id;
+
             return handleError($e, $this);
         }
     }

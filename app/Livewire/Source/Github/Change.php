@@ -118,7 +118,11 @@ class Change extends Component
             $this->github_app->client_secret = $this->clientSecret;
             $this->github_app->webhook_secret = $this->webhookSecret;
             $this->github_app->is_system_wide = $this->isSystemWide;
-            $this->github_app->private_key_id = $this->privateKeyId;
+            $privateKey = is_null($this->privateKeyId) ? null : PrivateKey::ownedByCurrentTeam()->find($this->privateKeyId);
+            if (! is_null($this->privateKeyId) && ! $privateKey) {
+                throw new \Exception('Private key not found.');
+            }
+            $this->github_app->private_key_id = $privateKey?->id;
             $this->github_app->contents = $this->contents;
             $this->github_app->metadata = $this->metadata;
             $this->github_app->pull_requests = $this->pullRequests;
