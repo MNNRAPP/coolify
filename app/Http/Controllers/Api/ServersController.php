@@ -7,7 +7,6 @@ use App\Actions\Server\ValidateServer;
 use App\Enums\ProxyStatus;
 use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
-use App\Models\Application;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server as ModelsServer;
@@ -288,19 +287,19 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $uuid = $request->get('uuid');
-        if ($uuid) {
-            $domains = Application::getDomainsByUuid($uuid);
-
-            return response()->json(serializeApiResponse($domains));
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
+        if (is_null($server)) {
+            return response()->json(['message' => 'Server not found.'], 404);
         }
+        $ip = $server->ip;
         $projects = Project::where('team_id', $teamId)->get();
         $domains = collect();
-        $applications = $projects->pluck('applications')->flatten();
+        $applications = $projects->pluck('applications')->flatten()->filter(function ($application) use ($server) {
+            return data_get($application, 'destination.server.id') === $server->id;
+        });
         $settings = instanceSettings();
         if ($applications->count() > 0) {
             foreach ($applications as $application) {
-                $ip = $application->destination->server->ip;
                 $fqdn = str($application->fqdn)->explode(',')->map(function ($fqdn) {
                     $f = str($fqdn)->replace('http://', '')->replace('https://', '')->explode('/');
 
@@ -336,7 +335,9 @@ class ServersController extends Controller
                 }
             }
         }
-        $services = $projects->pluck('services')->flatten();
+        $services = $projects->pluck('services')->flatten()->filter(function ($service) use ($server) {
+            return $service->server_id === $server->id;
+        });
         if ($services->count() > 0) {
             foreach ($services as $service) {
                 $service_applications = $service->applications;

@@ -1966,17 +1966,6 @@ class Application extends BaseModel
         }
     }
 
-    public static function getDomainsByUuid(string $uuid): array
-    {
-        $application = self::where('uuid', $uuid)->first();
-
-        if ($application) {
-            return $application->fqdns;
-        }
-
-        return [];
-    }
-
     public function getCpuMetrics(int $mins = 5)
     {
         $server = $this->destination->server;
