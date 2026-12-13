@@ -79,7 +79,7 @@ class Select extends Component
                 $this->type = $queryType;
                 $this->server_id = $queryServerId;
                 $this->destination_uuid = $queryDestination;
-                $this->server = Server::find($queryServerId);
+                $this->server = Server::ownedByCurrentTeam()->where('id', $queryServerId)->firstOrFail();
                 $this->current_step = 'select-postgresql-type';
             }
         } catch (\Exception $e) {
@@ -323,8 +323,17 @@ class Select extends Component
         $this->current_step = 'servers';
     }
 
-    public function setServer(Server $server)
+    public function setServer($server)
     {
+        $serverId = $server instanceof Server ? $server->id : data_get($server, 'id', $server);
+        $server = is_numeric($serverId)
+            ? Server::ownedByCurrentTeam()->where('id', (int) $serverId)->first()
+            : null;
+
+        if (! $server) {
+            return $this->dispatch('error', 'Server not found.');
+        }
+
         $this->server_id = $server->id;
         $this->server = $server;
         $this->standaloneDockers = $server->standaloneDockers;

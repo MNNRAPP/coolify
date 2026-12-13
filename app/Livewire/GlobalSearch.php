@@ -1179,27 +1179,54 @@ class GlobalSearch extends Component
 
     public function selectServer($serverId, $shouldProgress = true)
     {
-        $this->selectedServerId = $serverId;
+        $server = $this->findTeamServer($serverId);
+
+        if (! $server) {
+            $this->selectedServerId = null;
+            $this->availableDestinations = [];
+
+            return $this->dispatch('error', message: 'Server not found');
+        }
+
+        $this->selectedServerId = $server->id;
 
         if ($shouldProgress) {
-            $this->loadDestinations();
+            return $this->loadServerDestinations($server);
         }
     }
 
     public function loadDestinations()
     {
-        $this->loadingDestinations = true;
-        $server = Server::find($this->selectedServerId);
+        $server = $this->findTeamServer($this->selectedServerId);
 
         if (! $server) {
+            $this->selectedServerId = null;
+            $this->availableDestinations = [];
             $this->loadingDestinations = false;
 
             return $this->dispatch('error', message: 'Server not found');
         }
 
+        return $this->loadServerDestinations($server);
+    }
+
+    private function findTeamServer($serverId): ?Server
+    {
+        if (! is_numeric($serverId)) {
+            return null;
+        }
+
+        return Server::ownedByCurrentTeam()->where('id', (int) $serverId)->first();
+    }
+
+    private function loadServerDestinations(Server $server)
+    {
+        $this->loadingDestinations = true;
+
         $destinations = $server->destinations();
 
         if ($destinations->isEmpty()) {
+            $this->availableDestinations = [];
             $this->loadingDestinations = false;
 
             return $this->dispatch('error', message: 'No destinations found on this server');
@@ -1221,6 +1248,14 @@ class GlobalSearch extends Component
 
     public function selectDestination($destinationUuid, $shouldProgress = true)
     {
+        $server = $this->findTeamServer($this->selectedServerId);
+
+        if (! $server || ! $server->destinations()->contains('uuid', $destinationUuid)) {
+            $this->selectedDestinationUuid = null;
+
+            return $this->dispatch('error', message: 'Destination not found');
+        }
+
         $this->selectedDestinationUuid = $destinationUuid;
 
         if ($shouldProgress) {
@@ -1308,10 +1343,15 @@ class GlobalSearch extends Component
     {
         // All selections made - navigate to resource creation
         if ($this->selectedProjectUuid && $this->selectedEnvironmentUuid && $this->selectedResourceType && $this->selectedServerId !== null && $this->selectedDestinationUuid) {
+            $server = $this->findTeamServer($this->selectedServerId);
+            if (! $server || ! $server->destinations()->contains('uuid', $this->selectedDestinationUuid)) {
+                return $this->dispatch('error', message: 'Destination not found');
+            }
+
             $queryParams = [
                 'type' => $this->selectedResourceType,
                 'destination' => $this->selectedDestinationUuid,
-                'server_id' => $this->selectedServerId,
+                'server_id' => $server->id,
             ];
 
             redirectRoute($this, 'project.resource.create', [
