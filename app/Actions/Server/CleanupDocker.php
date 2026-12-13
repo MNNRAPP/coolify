@@ -3,6 +3,7 @@
 namespace App\Actions\Server;
 
 use App\Models\Server;
+use App\Support\ValidationPatterns;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 class CleanupDocker
@@ -92,6 +93,11 @@ class CleanupDocker
         // Step 1: Always prune dangling images (untagged)
         $commands = ['docker image prune -f'];
 
+        // Names that are not valid image references cannot match any local image, and must never reach the shell
+        $applicationImageRepos = collect($applicationImageRepos)
+            ->filter(fn ($repo) => ValidationPatterns::isValidDockerImageName($repo))
+            ->values();
+
         // Build grep pattern to exclude application image repositories (matches repo:tag and repo_service:tag)
         $appExcludePatterns = $applicationImageRepos->map(function ($repo) {
             // Escape special characters for grep extended regex (ERE)
@@ -119,11 +125,11 @@ class CleanupDocker
 
         // Add application repo exclusion if there are applications
         if ($applicationImageRepos->isNotEmpty()) {
-            $grepCommands .= " | grep -v -E '^({$appExcludePatterns})[_:].+'";
+            $grepCommands .= ' | grep -v -E '.escapeshellarg("^({$appExcludePatterns})[_:].+");
         }
 
         // Add infrastructure image exclusion (matches any registry prefix)
-        $grepCommands .= " | grep -v -E '{$infraExcludePattern}'";
+        $grepCommands .= ' | grep -v -E '.escapeshellarg($infraExcludePattern);
 
         $commands[] = "docker images --format '{{.Repository}}:{{.Tag}}' | ".
             $grepCommands.' | '.
@@ -145,15 +151,18 @@ class CleanupDocker
         foreach ($applications as $application) {
             $imagesToKeep = $disableRetention ? 0 : ($application->settings->docker_images_to_keep ?? 2);
             $imageRepository = $application->docker_registry_image_name ?? $application->uuid;
+            if (! ValidationPatterns::isValidDockerImageName($imageRepository)) {
+                continue;
+            }
 
             // Get the currently running image tag
-            $currentTagCommand = "docker inspect --format='{{.Config.Image}}' {$application->uuid} 2>/dev/null | grep -oP '(?<=:)[^:]+$' || true";
+            $currentTagCommand = "docker inspect --format='{{.Config.Image}}' ".escapeshellarg((string) $application->uuid)." 2>/dev/null | grep -oP '(?<=:)[^:]+$' || true";
             $currentTag = instant_remote_process([$currentTagCommand], $server, false);
             $currentTag = trim($currentTag ?? '');
 
             // List all images for this application with their creation timestamps
             // Use wildcard to match both uuid:tag and uuid_servicename:tag (Docker Compose with build)
-            $listCommand = "docker images --format '{{.Repository}}:{{.Tag}}#{{.CreatedAt}}' --filter reference='{$imageRepository}*' 2>/dev/null || true";
+            $listCommand = "docker images --format '{{.Repository}}:{{.Tag}}#{{.CreatedAt}}' --filter ".escapeshellarg("reference={$imageRepository}*").' 2>/dev/null || true';
             $output = instant_remote_process([$listCommand], $server, false);
 
             if (empty($output)) {
@@ -184,7 +193,7 @@ class CleanupDocker
 
             // Always delete all PR images
             foreach ($prImages as $image) {
-                $deleteCommand = "docker rmi {$image['image_ref']} 2>/dev/null || true";
+                $deleteCommand = 'docker rmi '.escapeshellarg($image['image_ref']).' 2>/dev/null || true';
                 $deleteOutput = instant_remote_process([$deleteCommand], $server, false);
                 $cleanupLog[] = [
                     'command' => $deleteCommand,
@@ -202,7 +211,7 @@ class CleanupDocker
             $imagesToDelete = $sortedRegularImages->skip($imagesToKeep);
 
             foreach ($imagesToDelete as $image) {
-                $deleteCommand = "docker rmi {$image['image_ref']} 2>/dev/null || true";
+                $deleteCommand = 'docker rmi '.escapeshellarg($image['image_ref']).' 2>/dev/null || true';
                 $deleteOutput = instant_remote_process([$deleteCommand], $server, false);
                 $cleanupLog[] = [
                     'command' => $deleteCommand,

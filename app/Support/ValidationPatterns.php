@@ -20,6 +20,17 @@ class ValidationPatterns
     public const DESCRIPTION_PATTERN = '/^[a-zA-Z0-9\s\-_.:\/()\'\",.!?@#%&+=\[\]{}|~`*]+$/';
 
     /**
+     * Pattern for Docker image names (registry host, optional port, repository path, optional @sha256 suffix).
+     * Image names are interpolated into remote shell commands, so shell metacharacters must never pass.
+     */
+    public const DOCKER_IMAGE_NAME_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._\-\/:@]*$/';
+
+    public static function isValidDockerImageName(?string $name): bool
+    {
+        return is_string($name) && strlen($name) <= 255 && preg_match(self::DOCKER_IMAGE_NAME_PATTERN, $name) === 1;
+    }
+
+    /**
      * Get validation rules for name fields
      */
     public static function nameRules(bool $required = true, int $minLength = 3, int $maxLength = 255): array
