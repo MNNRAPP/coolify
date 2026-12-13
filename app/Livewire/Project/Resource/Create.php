@@ -5,16 +5,20 @@ namespace App\Livewire\Project\Resource;
 use App\Models\EnvironmentVariable;
 use App\Models\Service;
 use App\Models\StandaloneDocker;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
 class Create extends Component
 {
+    use AuthorizesRequests;
+
     public $type;
 
     public $project;
 
     public function mount()
     {
+        $this->authorize('createAnyResource');
 
         $type = str(request()->query('type'));
         $destination_uuid = request()->query('destination');
@@ -34,14 +38,15 @@ class Create extends Component
             $services = get_service_templates();
 
             if (in_array($type, DATABASE_TYPES)) {
-                if ($type->value() === 'postgresql') {
+                if ($type->value() === 'postgresql' && ! $database_image) {
                     // PostgreSQL requires database_image to be explicitly set
                     // If not provided, fall through to Select component for version selection
-                    if (! $database_image) {
-                        $this->type = $type->value();
+                    $this->type = $type->value();
 
-                        return;
-                    }
+                    return;
+                }
+                $destination_uuid = $this->ownedDestination($destination_uuid)->uuid;
+                if ($type->value() === 'postgresql') {
                     $database = create_standalone_postgresql(
                         environmentId: $environment->id,
                         destinationUuid: $destination_uuid,
@@ -79,12 +84,12 @@ class Create extends Component
                     });
                 }
                 if ($oneClickService) {
-                    $destination = StandaloneDocker::whereUuid($destination_uuid)->first();
+                    $destination = $this->ownedDestination($destination_uuid);
                     $service_payload = [
                         'docker_compose_raw' => base64_decode($oneClickService),
                         'environment_id' => $environment->id,
                         'service_type' => $oneClickServiceName,
-                        'server_id' => (int) $server_id,
+                        'server_id' => $destination->server_id,
                         'destination_id' => $destination->id,
                         'destination_type' => $destination->getMorphClass(),
                     ];
@@ -123,6 +128,18 @@ class Create extends Component
             }
             $this->type = $type->value();
         }
+    }
+
+    private function ownedDestination(?string $destinationUuid): StandaloneDocker
+    {
+        $destination = StandaloneDocker::where('uuid', $destinationUuid)
+            ->whereHas('server', fn ($query) => $query->where('team_id', currentTeam()->id))
+            ->first();
+        if (! $destination) {
+            abort(404);
+        }
+
+        return $destination;
     }
 
     public function render()
