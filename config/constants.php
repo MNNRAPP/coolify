@@ -48,6 +48,14 @@ return [
 
     'seeder' => [
         'is_seeder_enabled' => env('SEEDER_ENABLED', true),
+        'dev_github_app' => [
+            'app_id' => env('DEV_GITHUB_APP_ID'),
+            'installation_id' => env('DEV_GITHUB_APP_INSTALLATION_ID'),
+            'client_id' => env('DEV_GITHUB_APP_CLIENT_ID'),
+            'client_secret' => env('DEV_GITHUB_APP_CLIENT_SECRET'),
+            'webhook_secret' => env('DEV_GITHUB_APP_WEBHOOK_SECRET'),
+            'private_key' => env('DEV_GITHUB_APP_PRIVATE_KEY'),
+        ],
     ],
 
     'horizon' => [
